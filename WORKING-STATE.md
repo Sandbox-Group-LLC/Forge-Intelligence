@@ -18,6 +18,14 @@ This is the _current pointer_ doc — the long-form retrospective archive lives 
 
 ---
 
+### 2026-11-29 — Issue #671 fixed: brand-settings PATCH owner-gated (PR #672, draft)
+
+**#671 (P1) fixed in PR #672 — DRAFT against `development`, awaiting Brian's review/merge/promote.** The brand-settings PATCH had no auth: anyone holding a public brand id could overwrite `settings`/`factualGround`. Now `requireAuth` + `verifyBrandAccess` (owner/super-admin, 403 before any write); handler extracted verbatim to `src/server/brand-settings.js`, route snapshot unchanged. Branch `agent/forge-intelligence-issue-671` (fix bc6cba8 + this docs commit). 295 tests / lint / typecheck / CI green; no anonymous allowance — no legitimate caller, rationale in the PR.
+
+**Next sweep — ungated siblings (detail + line numbers in PR #672):** reviewers POST/DELETE · content PATCH `/:brandSafeId/:contentId` · publishing-queue title/item PATCH + backfill-queue · articles ensure-image · GET brand-settings ownership check · adminPassword gates fail-open when env unset.
+
+---
+
 ### 2026-08-05 — Quick Copy P1–P4 merged to development (promote-ready)
 
 **#560–#563 all merged to `development`.** Brian holding a single promote to main.
