@@ -87,6 +87,7 @@ import zernioRouter from './src/server/routes/zernio.js';
 import zernioAdminRouter from './src/server/routes/zernio-admin.js';
 import videoRouter from './src/server/routes/video.js';
 import thePostCardGenRouter from './src/server/routes/the-post-card-gen.js';
+import { patchBrandSettings } from './src/server/brand-settings.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2702,43 +2703,10 @@ app.get('/api/brand-settings/:brandProfileId', requireAuth, async (req, res) => 
 });
 
 // PATCH /api/brand-settings/:brandProfileId
-app.patch('/api/brand-settings/:brandProfileId', async (req, res) => {
-  const { brandProfileId } = req.params;
-  const { brandName, articleBaseUrl, articleUrlSuffix, logoUrl, settings } = req.body;
-  try {
-    const fields = [];
-    const vals = [];
-    let i = 1;
-    if (brandName      !== undefined) { fields.push(`brand_name = $${i++}`);        vals.push(brandName); }
-    if (articleBaseUrl    !== undefined) { fields.push(`article_base_url = $${i++}`);    vals.push(articleBaseUrl); }
-    if (articleUrlSuffix !== undefined) { fields.push(`article_url_suffix = $${i++}`); vals.push(articleUrlSuffix); }
-    if (logoUrl        !== undefined) { fields.push(`logo_url = $${i++}`);           vals.push(logoUrl); }
-    if (settings       !== undefined) {
-      // If factualGround is being saved, stamp it with a timestamp so UI can show "user enrichment applied"
-      const settingsWithTimestamp = { ...settings };
-      if (settings.factualGround) {
-        settingsWithTimestamp.factualGround = {
-          ...settings.factualGround,
-          _updatedAt: new Date().toISOString(),
-        };
-      }
-      fields.push(`settings = COALESCE(settings, '{}'::jsonb) || $${i++}::jsonb`);
-      vals.push(JSON.stringify(settingsWithTimestamp));
-    }
-    // Bump version when factualGround is saved — it is a meaningful brain update
-    if (settings?.factualGround !== undefined) { fields.push(`version = COALESCE(version, 1) + 1`); }
-    if (!fields.length) return res.status(400).json({ error: 'Nothing to update' });
-    fields.push(`updated_at = NOW()`);
-    vals.push(brandProfileId);
-    await pool.query(
-      `UPDATE brand_profiles SET ${fields.join(', ')} WHERE id = $${i}`,
-      vals
-    );
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
+// Owner-gated (issue #671): requireAuth here + verifyBrandAccess inside the
+// handler. Body moved verbatim to src/server/brand-settings.js; registration
+// stays here so the route-inventory snapshot is unchanged.
+app.patch('/api/brand-settings/:brandProfileId', requireAuth, patchBrandSettings);
 
 
 // Shared M2M auth for external brand endpoints — Mailforge + The Post tokens.
