@@ -4,6 +4,20 @@ Long-form retrospective archive (renamed from `PLAN.md`). Dated session logs, de
 
 ---
 
+## 2026-11-29 — Issue #671: PATCH /api/brand-settings owner-gated (PR #672, draft awaiting Brian)
+
+First job on the seat's restored code hands (Brian: "give the Forge Intelligence bot its code hands back"), run on the new Qwen plan per main Gibson. Branch `agent/forge-intelligence-issue-671` cut from `origin/development` 3e0aaef, worktree `worktrees/issue-671`.
+
+**The bug:** the brand-settings PATCH carried no auth middleware (the GET beside it is `requireAuth`); brand ids are public (share links, context-hub brand endpoint, export table names), so anyone holding one could overwrite name/URLs/logo and merge arbitrary `settings` — including `factualGround`, which every generator treats as verbatim truth. Found by main Gibson while planting OfferPlan; production evidence in #671.
+
+**The fix (commit bc6cba8):** `requireAuth` on the registration + `verifyBrandAccess` (owner/super-admin, 403 before any write) as the handler's first statement; body moved verbatim to `src/server/brand-settings.js` for testability (server.js boots DB/listener on import), registration stays in server.js so `routes.snapshot.json` is unchanged. No anonymous x-session-id allowance — verified no legitimate anonymous caller repo-wide (only the signed-in BrandSettingsPage via the global fetch interceptor; anonymous onboarding writes go through context-hub/analyze's session contract). 17 new tests (static wiring guard, red-first against the unfixed server; behavioral with mocked pool/jose: 401 credential-less, 403 non-owner/anonymous with zero writes, owner/super-admin writes preserve merge/stamp/version semantics, 400 empty body). Suite 295 passed / 30 files, lint + typecheck exit 0, CI pass. No frontend, migration, or production changes. Rollback = revert the commit.
+
+**Sibling holes for the next sweep (one line; detail + line numbers in PR #672):** ungated reviewers POST/DELETE, content PATCH `/:brandSafeId/:contentId` (also raw table-name interpolation), publishing-queue title/item PATCHes + backfill-queue, articles ensure-image; GET brand-settings lacks an ownership check; `adminPassword === process.env.ADMIN_RELAY_PASSWORD` bypasses fail OPEN when the env var is unset.
+
+**Docs:** main Gibson overrode the seat's one-concern-per-PR skip — this entry + the WORKING-STATE block ride a second commit on the same branch so the next session finds #671 in the state file.
+
+---
+
 ## 2026-08-02 — Marketing site rebuilt on a new design system (#542, #545–#549) → promoted to prod
 
 Brian: "do a sweep on the landing page 'Product' and compare it against the working code… also use this [`ai-writing-detection`] skill to review and make copy edits." That sweep turned into a full marketing-surface rebuild on a new design system, dialed in on dev over ~17 hours, then promoted `development → main`.
