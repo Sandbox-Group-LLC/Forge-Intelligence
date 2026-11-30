@@ -1,8 +1,8 @@
 // Content routes (article reads / regenerate-image / topic-check / import),
 // extracted from server.js during the route-group phase. Mounted at /api/content
-// with NO mount-level auth — MIXED group (GET /:safeId/latest and PATCH
-// /:brandSafeId/:contentId are open; the rest are requireAuth; /import adds
-// requireApiKeyScope). Auth stays per-route. NOTE: app.use('/api/content', …)
+// with NO mount-level auth — MIXED group (GET /:safeId/latest is open; the rest
+// are requireAuth, and PATCH /:brandSafeId/:contentId adds verifyBrandAccess;
+// /import adds requireApiKeyScope). Auth stays per-route. NOTE: app.use('/api/content', …)
 // matches on segment boundaries, so the separate /api/content-library and
 // /api/content-generator routes (still in server.js) are NOT captured here.
 // Pure move: bodies verbatim, only registration lines changed.
@@ -11,6 +11,7 @@ import { pool } from '../db.js';
 import { anthropic, claudeText } from '../llm.js';
 import { safeParseLLM } from '../llm-json.js';
 import { requireAuth, requireApiKeyScope } from '../auth.js';
+import { patchContent } from '../content-edit.js';
 import { finalizeArticleForStorage } from '../text.js';
 import { buildImagePrompt, generateHeroImage } from '../images.js';
 
@@ -142,28 +143,13 @@ Evaluate the user's topic against this brand's performance data and return ONLY 
   }
 });
 
-router.patch('/:brandSafeId/:contentId', async (req, res) => {
-  const { brandSafeId, contentId } = req.params;
-  const { article_json, title } = req.body;
-  const tableName = `generated_content_${brandSafeId}`;
-  try {
-    const updates = [];
-    const params = [];
-    let pi = 1;
-    if (title !== undefined) { updates.push(`title = $${pi++}`); params.push(title); }
-    if (article_json !== undefined) { updates.push(`article_json = $${pi++}`); params.push(JSON.stringify(article_json)); }
-    if (!updates.length) return res.json({ success: true });
-    updates.push(`updated_at = NOW()`);
-    params.push(contentId);
-    await pool.query(
-      `UPDATE ${tableName} SET ${updates.join(', ')} WHERE id = $${pi}`,
-      params
-    );
-    res.json({ success: true });
-  } catch(e) {
-    res.status(500).json({ success: false, error: e.message });
-  }
-});
+// PATCH /api/content/:brandSafeId/:contentId — inline article edit from preview
+// modal. Owner-gated (issue #674): requireAuth here + strict brandSafeId
+// validation, brand resolution and verifyBrandAccess inside the handler. Body
+// moved verbatim to src/server/content-edit.js; the table name is derived from
+// the resolved brand row, never the raw path segment. Registration stays here
+// so the route-inventory snapshot is unchanged.
+router.patch('/:brandSafeId/:contentId', requireAuth, patchContent);
 
 router.post('/import', requireAuth, requireApiKeyScope('content:import'), async (req, res) => {
   const { brandProfileId, url, rawText, title: manualTitle, originalContentId, editReason } = req.body;
