@@ -18,6 +18,14 @@ This is the _current pointer_ doc — the long-form retrospective archive lives 
 
 ---
 
+### 2026-11-29 — Issue #675 fixed: admin-bypass fail-open, brand-settings read ownership, two spend routes (draft PR)
+
+**#675 fixed in a DRAFT PR against `development`, awaiting Brian's review/merge/promote.** Third job on the restored code hands. (1) The admin-password bypass failed OPEN when `ADMIN_RELAY_PASSWORD` was unset (`undefined === undefined`); one helper `isValidAdminPassword` (src/server/auth.js) now owns the decision — valid only when the env var is a non-empty string AND the supplied value matches — and all six former bare-comparison sites call it (brain/distill, geo/cold-scan, geo/track, analytics extract-patterns + sync, publishing publish). (2) GET /api/brand-settings/:brandProfileId got `verifyBrandAccess` (extracted to `getBrandSettings`, guard inside the try; owner/super-admin read, 403 otherwise, 500 on lookup failure). (3) `requireAuth` on the two anonymous spend routes (shorten-url, generate-post-copy) — only caller is the signed-in PublishingQueuePage. Branch `agent/forge-intelligence-issue-675` (fix b1277e8 + this docs commit). 388 tests / 39 files, lint + typecheck exit 0, route snapshot unchanged.
+
+**Out of scope:** the 18 `!== process.env.ADMIN_RELAY_PASSWORD` gate sites (same env-unset fail-open, different class — guards not bypasses, not among the issue's five sites) · #678 (ownership checks outside any try). #677/#680 stay closed per Brian's rulings.
+
+---
+
 ### 2026-11-29 — Issue #674 fixed: six ungated write routes owner-gated (draft PR)
 
 **#674 (P1) fixed in a DRAFT PR against `development`, awaiting Brian's review/merge/promote.** Six write routes had no auth (reviewers POST/DELETE, content PATCH `/:brandSafeId/:contentId`, publishing-queue title/item PATCH, backfill-queue). Now `requireAuth` + ownership: brand-in-body/URL → `verifyBrandAccess`; row-id-only → resolve the row's brand (404 missing) then `verifyBrandAccess` (403); content PATCH validates `brandSafeId` (strict UUID-underscore allowlist) and resolves a real brand before SQL, table name from the resolved row not the path; backfill-queue is platform-wide → super-admin only. Handlers extracted to `src/server/{reviewers,content-edit,publishing-queue-writes}.js`, route snapshot unchanged. Branch `agent/forge-intelligence-issue-674` (fix 72ac73b + this docs commit). 354 tests / 36 files, lint + typecheck exit 0.

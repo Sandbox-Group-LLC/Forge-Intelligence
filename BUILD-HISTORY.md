@@ -4,6 +4,30 @@ Long-form retrospective archive (renamed from `PLAN.md`). Dated session logs, de
 
 ---
 
+## 2026-11-29 — Issue #675: admin-bypass fail-open closed, brand-settings read owner-gated, two spend routes gated (draft PR into development)
+
+Third job on the seat's restored code hands, closing the auth follow-ups from the #671 survey. Branch `agent/forge-intelligence-issue-675` cut from `origin/development` e425934 (the #676 merge), worktree `worktrees/issue-675`; carries main Gibson's two docs commits (f380c52, dcc290a) recording Brian's #677/#680 rulings. Fix commit b1277e8 + this docs commit.
+
+**The three bugs (issue #675; line numbers re-located by grep — the issue's were taken at 53e3189, before #676 moved server.js):**
+1. *Admin-password bypass fails OPEN.* `req.body?.adminPassword === process.env.ADMIN_RELAY_PASSWORD` is true when both sides are undefined, so a password-less request passed the cron/admin bypass on every route using the bare comparison. Five bare sites + one already-correct site (`req.body?.adminPassword && ... ===`). Latent on prod (env set today); opens on any deployment started without the var.
+2. *GET /api/brand-settings/:brandProfileId* was `requireAuth` but had no ownership check — any signed-in user could read any brand's settings by public id. Its PATCH twin got `verifyBrandAccess` in #672.
+3. *Two anonymous spend routes:* POST /api/utils/shorten-url (Bitly quota) and POST /api/publishing/generate-post-copy (LLM tokens). Neither writes brand data; both let a stranger spend money.
+
+**The fix (commit b1277e8):**
+- One helper, `isValidAdminPassword(supplied)` in `src/server/auth.js` next to `requireAuth`/`verifyBrandAccess`: true only when `process.env.ADMIN_RELAY_PASSWORD` is a non-empty string AND `supplied === expected`. Unset means "no bypass", never "everyone bypasses". All six former comparison sites call it; no bare `===` comparison against the env var survives outside the helper (grep-verified). Sites: server.js brain/distill, geo/cold-scan, geo/track; analytics.js extract-patterns + sync; publishing-publish.js publish.
+- GET brand-settings extracted to `getBrandSettings` in `src/server/brand-settings.js` with `verifyBrandAccess(brandProfileId, req.userId)` INSIDE the try (owner/super-admin read, 403 non-owner/anonymous, 404 missing brand, 500 on lookup failure). Registration stays in server.js (`requireAuth, getBrandSettings`) so the route snapshot is unchanged.
+- `requireAuth` added to both spend-route registrations; handlers unchanged.
+
+**Caller verification (grep before gating):** both spend routes are called only from `PublishingQueuePage.tsx` (shorten-url ~1097, generate-post-copy ~1113), mounted under `<AppProvider>` at `/app/publishing-queue` (main.tsx:164); the fetch carries the Clerk Bearer via the global interceptor + explicit `ah` headers. No server-internal or script callers. No real screen breaks; nothing left out, no "needs a ruling" item.
+
+**The try/catch lesson applied:** every awaited auth/db call added here sits inside its handler's try. On Express 4 + Node 22 with no process-level handler an escaping rejection ends the process (main Gibson's correction to postReviewer in #676). getBrandSettings's ownership lookup is inside the try, with a red-first 500 test. The bypass-site edits change only a synchronous comparison; pre-existing ownership lookups outside try in distill/geo-track/analytics-sync are #678's class and were left untouched.
+
+**Tests/gates:** 3 new files, 34 tests, written red-first against the unfixed code (32 failed / 2 passed, exit 1) then green. `admin-password.test.js` (helper unit: env unset refuses everything, env set only the match passes, empty-string env refuses; wiring: no bare `===` in the three route files, helper imported + called at 3/2/1 sites). `brand-settings-get.test.js` (requireAuth 401; handler 403 anonymous/non-owner with no settings read, owner/super-admin read, 404 missing, 500 on lookup failure; GET wiring). `spend-routes-wiring.test.js` (requireAuth on both registrations + import; requireAuth 401). One existing guard updated: `test/brand-settings-wiring.test.js`'s import regex now tolerates co-imports (`getBrandSettings` joined `patchBrandSettings` on the same import line) — a necessary consequence of the change, not a drive-by. Suite 388 passed / 39 files (baseline 354/36), `npm run lint` exit 0, `npm run typecheck` exit 0, `node --check` clean on all five changed JS files, `routes.snapshot.json` unchanged. All measured with `env -i HOME="$HOME" PATH="$PATH"`. No frontend, migration, or production changes; no production probes. Rollback = revert the merge.
+
+**Out of scope:** the 18 `!== process.env.ADMIN_RELAY_PASSWORD` gate sites share the same env-unset fail-open but are a different class (guards, not bypasses) and are not among the issue's five listed sites — left untouched, flagged for a possible follow-up. #678 (eight older routes whose ownership check sits outside any try) untouched. #677 (ensure-image) and #680 (public article read) stay closed per Brian's rulings; not reopened, not listed as findings.
+
+---
+
 ## 2026-11-29 — Issue #674: six ungated write routes owner-gated (draft PR into development)
 
 Second job on the seat's restored code hands, follow-up to #671/#672. Branch `agent/forge-intelligence-issue-674` cut from `origin/development` 53e3189, worktree `worktrees/issue-674`. Fix commit 72ac73b + this docs commit.
