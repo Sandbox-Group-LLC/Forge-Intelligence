@@ -139,6 +139,18 @@ describe('postReviewer — the gated insert', () => {
     expect(res.body.success).toBe(true);
     expect(insert[1][3]).toBe('');
   });
+
+  // The ownership lookup is a database call. If it throws with nothing catching,
+  // Express 4 drops the promise and Node 22 ends the process. It must answer 500.
+  it('answers 500 when the ownership lookup itself fails, instead of rejecting', async () => {
+    pool.query.mockRejectedValueOnce(new Error('connection terminated'));
+    const req = { body: validBody, userId: 'user_owner' };
+    const res = fakeRes();
+    await expect(postReviewer(req, res)).resolves.toBeUndefined();
+    expect(res.statusCode).toBe(500);
+    expect(res.body).toEqual({ success: false, error: 'connection terminated' });
+    expect(pool.query).toHaveBeenCalledTimes(1); // the failed lookup only; no INSERT attempted
+  });
 });
 
 describe('deleteReviewer — resolve the row brand, then gate', () => {

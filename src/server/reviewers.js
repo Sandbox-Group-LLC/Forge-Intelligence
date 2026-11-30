@@ -18,8 +18,10 @@ import { verifyBrandAccess } from './auth.js';
 export async function postReviewer(req, res) {
   const { brandProfileId, name, email, title } = req.body;
   if (!brandProfileId || !name || !email) return res.status(400).json({ error: 'brandProfileId, name, email required' });
-  if (!(await verifyBrandAccess(brandProfileId, req.userId))) return res.status(403).json({ error: 'Access denied' });
   try {
+    // Inside the try on purpose: the lookup is a database call, and an error
+    // that escapes an Express 4 async handler ends the Node process.
+    if (!(await verifyBrandAccess(brandProfileId, req.userId))) return res.status(403).json({ error: 'Access denied' });
     const result = await pool.query(
       'INSERT INTO reviewers (brand_profile_id, name, email, title) VALUES ($1,$2,$3,$4) RETURNING *',
       [brandProfileId, name, email, title || '']
