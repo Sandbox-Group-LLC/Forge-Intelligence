@@ -18,6 +18,16 @@ This is the _current pointer_ doc — the long-form retrospective archive lives 
 
 ---
 
+### 2026-11-29 — Issue #674 fixed: six ungated write routes owner-gated (draft PR)
+
+**#674 (P1) fixed in a DRAFT PR against `development`, awaiting Brian's review/merge/promote.** Six write routes had no auth (reviewers POST/DELETE, content PATCH `/:brandSafeId/:contentId`, publishing-queue title/item PATCH, backfill-queue). Now `requireAuth` + ownership: brand-in-body/URL → `verifyBrandAccess`; row-id-only → resolve the row's brand (404 missing) then `verifyBrandAccess` (403); content PATCH validates `brandSafeId` (strict UUID-underscore allowlist) and resolves a real brand before SQL, table name from the resolved row not the path; backfill-queue is platform-wide → super-admin only. Handlers extracted to `src/server/{reviewers,content-edit,publishing-queue-writes}.js`, route snapshot unchanged. Branch `agent/forge-intelligence-issue-674` (fix 72ac73b + this docs commit). 354 tests / 36 files, lint + typecheck exit 0.
+
+**Needs a ruling — ensure-image left ungated (tracked as #677):** `POST /api/articles/:brandSlug/:articleSlug/ensure-image` has a documented anonymous caller (PublicArticlePage fires it on load for signed-out readers; the article GET is public). Gating it blindly breaks hero images on public articles. Evidence + options in the PR.
+
+**Out of scope (#675):** admin-password fail-open when env unset · GET brand-settings ownership check · anonymous spend routes (shorten-url, generate-post-copy).
+
+---
+
 ### 2026-11-29 — Issue #671 fixed: brand-settings PATCH owner-gated (PR #672, draft)
 
 **#671 (P1) fixed in PR #672 — DRAFT against `development`, awaiting Brian's review/merge/promote.** The brand-settings PATCH had no auth: anyone holding a public brand id could overwrite `settings`/`factualGround`. Now `requireAuth` + `verifyBrandAccess` (owner/super-admin, 403 before any write); handler extracted verbatim to `src/server/brand-settings.js`, route snapshot unchanged. Branch `agent/forge-intelligence-issue-671` (fix bc6cba8 + this docs commit). 295 tests / lint / typecheck / CI green; no anonymous allowance — no legitimate caller, rationale in the PR.
