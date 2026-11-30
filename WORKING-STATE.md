@@ -18,6 +18,16 @@ This is the _current pointer_ doc — the long-form retrospective archive lives 
 
 ---
 
+### 2026-11-29 — Issue #678 fixed: verifyBrandAccess fails closed — a database error no longer ends the process (draft PR, stacked on #681)
+
+**#678 fixed in a DRAFT PR stacked on #681 (base `agent/forge-intelligence-issue-675`), to be retargeted to `development` when #681 merges.** Fourth job on the restored code hands. `verifyBrandAccess` (src/server/auth.js) awaited `pool.query` with no try/catch; on Express 4 + Node 22 with no process-level rejection handler, a DB error during an ownership check escaped the handler and exited the process, killing every in-flight request. All 58 `await verifyBrandAccess(` sites classified by reading each handler (51 in server.js + routes/, 7 in extracted modules): **28 outside their handler's try, 30 inside** — the issue's eight-route list was a floor. One fix in the helper covers every caller: try/catch, one error log with the brand id, return false → the route answers its normal non-owner 403 and the next request succeeds. Early returns unchanged; no call site touched. Branch `agent/forge-intelligence-issue-678` (fix adbf97b + this docs commit). 504 tests / 41 files (baseline 466/39), lint + typecheck exit 0, route snapshot unchanged. Two #675/#676 tests updated from the old 500-on-lookup-failure contract to the fail-closed 403 (red-first too). Full 58-site table + per-site proof in the PR body.
+
+**Needs a ruling:** the process-level `unhandledRejection` net (log + keep serving) — a separate small change if Brian wants it; not a replacement for this fix (it would turn a crash into a silently hung request).
+
+**Out of scope:** #677/#680 stay closed per Brian's rulings.
+
+---
+
 ### 2026-11-29 — Issue #675 fixed: admin-bypass fail-open, brand-settings read ownership, two spend routes (draft PR)
 
 **#675 fixed in a DRAFT PR against `development`, awaiting Brian's review/merge/promote.** Third job on the restored code hands. (1) The admin-password bypass failed OPEN when `ADMIN_RELAY_PASSWORD` was unset (`undefined === undefined`); one helper `isValidAdminPassword` (src/server/auth.js) now owns the decision — valid only when the env var is a non-empty string AND the supplied value matches. All 24 comparisons against the env var go through it: the 6 `===` bypasses AND the 18 `!==` guards (relay SQL, key minting, seed-brain, reset-brand-paid, sweep-expired-previews, backfills, digest senders, geo/track-all, IndexNow, zernioGuard) — main Gibson sent the first pass back because the `!==` guards fail open identically (`undefined !== undefined` is false); leaving them was wrong. (2) GET /api/brand-settings/:brandProfileId got `verifyBrandAccess` (extracted to `getBrandSettings`, guard inside the try; owner/super-admin read, 403 otherwise, 500 on lookup failure). (3) `requireAuth` on the two anonymous spend routes (shorten-url, generate-post-copy) — only caller is the signed-in PublishingQueuePage. Branch `agent/forge-intelligence-issue-675` (fix b1277e8 + correction 695b4d7 + this docs commit). 466 tests / 39 files, lint + typecheck exit 0, route snapshot unchanged; grep shows zero `===`/`!==` against the env var outside the helper comment.
@@ -43,52 +53,6 @@ This is the _current pointer_ doc — the long-form retrospective archive lives 
 **Next sweep — ungated siblings (detail + line numbers in PR #672):** reviewers POST/DELETE · content PATCH `/:brandSafeId/:contentId` · publishing-queue title/item PATCH + backfill-queue · articles ensure-image · GET brand-settings ownership check · adminPassword gates fail-open when env unset.
 
 ---
-
-### 2026-08-05 — Quick Copy P1–P4 merged to development (promote-ready)
-
-**#560–#563 all merged to `development`.** Brian holding a single promote to main.
-
-| PR | Phase | What shipped |
-|----|-------|--------------|
-| #560 | P1 | Core `/app/quick-copy` + `/api/quick-copy`, Sonnet, variants 1–4, inline claim check |
-| #561 | P2 | Soften / Find source / recent prompts / handoff buttons |
-| #562 | P3 | Email+Social handoff consumers, `/product` tile, onboarding step |
-| #563 | P4 | Mark as used → weak `brain_patterns` write-back |
-
-Docs: `docs/QUICK-COPY.md`. Surface: Stage 4.8 in README when polish lands.
-
-**Not promoting to main until Brian's batch.**
-
----
-
-### 2026-08-02 — Marketing site (`/` + `/product`) rebuilt on the new "deep blue intelligence" design system → promoted to prod
-
-**Headline: `/` and `/product` are fully rebuilt on a new Claude-Design design system and live in production.** Started as a content sweep of `/product` vs. the working code, became a full re-skin. Six PRs, all merged to `development`, dialed in on dev, then Brian promoted `development → main`.
-
-- **Content sweep first (in #542):** the old `/product` copy under- and mis-sold the app. Fixes: publishing caption claimed **HubSpot** (not a CMS channel — it's CRM sync + a manual email-copy flow; real channels are WordPress/Webflow/LinkedIn/X/Facebook/Reddit/Ghost/Medium per `IntegrationsPage.tsx`); removed the **Agency $499/mo** tier (doesn't exist — only the live `$99` one-time SMB plan); added the missing **Brand Intelligence (6-dimension)** and **One Brain / Every Format** (Campaign 4.5 · Email 4.6 · Ads 4.7 · Social · Video) sections. Copy passed the `ai-writing-detection` skill clean.
-- **Design system (Claude Design output) vendored under `src/ds/`** (tokens + components + assets). **Scoped to a `[data-forge-ds]` wrapper** — critical: the DS `base.css` paints `body` navy and its `:root` tokens collide with the app's `--color-*`/`--radius-*`/`--shadow-*`, so unscoped it would repaint the light in-app UI at `/app/*`. Token `:root` blocks + the base reset were rewritten under the wrapper; component CSS is all `.fi-*` class-based. `src/marketing/MarketingShell.tsx` = shared canvas/nav/footer; `src/marketing/marketing-pages.css` = scoped page helpers + review tweaks.
-- **Pages** (`src/Landing.tsx`, `src/Product.tsx`) rebuilt as re-skins — **copy unchanged**; Landing's scan flow (domain check, claimed/returning/new states, localStorage resume, redirect) preserved verbatim.
-- **Design-review tweaks (dev):** #545 drop section eyebrows + 48px below headlines · #546 center pipeline stage labels under dots · #547 remove "Most intelligence" pricing ribbon.
-- **In-app polish + screenshot:** #548 reworked `StrategyIntelPage` **Positioning Pivot** (hero statement w/ accent rail, FROM·Today → TO·The move pill cards + arrow chip, evidence/moves depth, board-slide finale — all in the app's light tokens). #549 wired the real pivot screenshot (`public/brand-intelligence.png`) into the `/product` Brand Intelligence section.
-
-**PRs:** #542 (rebuild + sweep), #545, #546, #547, #548, #549 — all merged → `development`, promoted to `main` 2026-08-02.
-
-**⚠️ Follow-up worth doing:** vendored `src/ds/` (23 components) loads app-wide, so the JS bundle grew to **~1.9 MB / 573 KB gzip** and first paint is a touch slower. **Code-split the marketing DS off the `/app/*` bundle** (dynamic import / route-level split) so in-app users don't download the marketing system. Not urgent, not broken — flagged to Brian.
-
----
-
-### 2026-07-15 — Brand Intelligence feature RECOVERED from git history (2 PRs) + 3 fixes
-
-**Headline: Brand Intelligence is live on `development` again.** Brian asked to "promote the Brand Intelligence page from the `strategy` branch." It turned out to be a *dead frontend* — its entire backend had been lost. Git forensics: the full 6-deliverable feature (gap-map, blind-spots, whitespace, pivot, shareable brief, compliance gate — 17 `/api/strategy/*` endpoints) was working at commit **`5b1ac6e9c6`** (Apr 19), wiped by `7fd4a9a50e` (a "sync server.js from production" wholesale overwrite), hand-restored once, then lost for good in the `1873bfb` strategy→main rebuild (which restored only STRATEGY.md + the brief frontend). STRATEGY.md still said "Built ✅"; the code was gone. Recovered verbatim from `5b1ac6e9c6` (GitHub still served the orphaned SHA).
-
-- **PR #491 (merged) — backend + schema.** New **isolated module `src/server/routes/strategy.js`** (`/api/strategy`, 15 handlers) — NOT back in the monolith, per the WHITEBOARD post-mortem (a monolith `server.js` is exactly what let a prod-sync wipe this twice; competitive-intel stays inline and falls through). Faithful port: bodies verbatim, only route registration + model (`sonnet-4-20250514`→`sonnet-4-6`) + AI-output `JSON.parse`→`extractJSON`. Two tables (`brand_intelligence`, `brand_intelligence_shares`) reconstructed from handler SQL (DDL was never committed — created ad-hoc in prod) as boot-time `CREATE TABLE IF NOT EXISTS`. Route-inventory snapshot updated.
-- **PR #492 (merged) — frontend.** Replaced dev's orphaned 2-tab `StrategyIntelPage` stub with the real **6-tab workspace** (Gap Map · PVA · Fault Lines · Blind Spots · Whitespace · Pivot + Run Compliance + Share Brief) + the token-gated public **`BrandIntelligenceBriefPage`** (`/brand-intelligence/:token`). Wiring: `/app/strategy-intel` route + Sidebar nav ("Brand Intelligence", compass icon) + TopBar titles. `tsc` clean, 199/199 tests.
-
-**Also shipped today (separate merged PRs):**
-- **#483** — Authenticity Enricher "Re-run Enrichment" was a dud (`onClick={()=>setResult(null)}` — never called runAnalysis, lost topicBriefId, no force). Now re-runs the current brief forced against the current brain version.
-- **#485** — Brand-profile hallucination on scrape failure. Bright Data 200-with-empty-body counted as success + never escalated → invented voice profiles (oooagency.com). Now: empty-body 200 → fail + escalate; embedded-JSON extraction tier for Cargo/Next-style sites; on genuine scrape failure voice/messaging are *withheld* (`insufficientData`), not fabricated.
-- **#489** — Publish "Live but no View-post link". A duplicate LinkedIn publish wrote a `staged` shadow row that outranked the real published row in the queue UI. Fixed row selection (published outranks staged), the sync live-status default, and a persistResults clobber guard; repaired the affected article's data in prod.
-
 
 *(…older sessions → `BUILD-HISTORY.md`.)*
 

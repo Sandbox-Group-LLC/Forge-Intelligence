@@ -4,6 +4,26 @@ Long-form retrospective archive (renamed from `PLAN.md`). Dated session logs, de
 
 ---
 
+## 2026-11-29 — Issue #678: verifyBrandAccess never throws — a database error fails closed instead of ending the process (draft PR stacked on #681)
+
+Fourth job on the seat's restored code hands. Branch `agent/forge-intelligence-issue-678` cut from the #675 branch tip 0acb260 (PR #681), worktree `worktrees/issue-678`; stacked draft PR, base `agent/forge-intelligence-issue-675`, to be retargeted to `development` when #681 merges. Fix commit adbf97b + this docs commit.
+
+**The bug:** `verifyBrandAccess` (src/server/auth.js) awaited `pool.query` with no internal try/catch. Express 4 ignores the promise an async handler returns; Node 22 exits on an unhandled rejection; server.js installs no process-level handler. A database blip (dropped connection, failover, timeout) during an ownership check therefore ended the process — every in-flight request died, not just the errored one. The issue listed eight routes from a four-line-window scan and said itself the list was a starting point, not a complete audit.
+
+**Full classification (read every handler, not a window heuristic):** 58 `await verifyBrandAccess(` sites — 51 in server.js + src/server/routes/ (the issue's population) plus 7 in the extracted modules (brand-settings 2, content-edit 1, publishing-queue-writes 2, reviewers 2). **28 outside their handler's try, 30 inside.** Deltas vs the issue/brief heuristics: analytics has SIX outside (POST /sync at 660 was missed — its inner JWT try closes before the call); server.js has EIGHT outside (964 upload-shot, 4754 ads-pack DELETE, 10123 geo/citations, 10654 lovable are inside their try); patchBrandSettings (brand-settings.js:46, from #675) is outside too — the guard sits before the try. Full 58-row table with per-site proof in the PR body.
+
+**The fix (one change, the helper — not the call sites):** wrap the query in try/catch; on error log one line (`[AUTH] verifyBrandAccess lookup failed for brand <id>: <message>`) and return false. The route answers its normal non-owner response (403 on all 28 exposed sites) and the next request succeeds — fail closed. The three early returns are untouched (no brand id or no user → false; super admin → true before any DB call). No call site touched; `isValidAdminPassword` untouched; no reformat.
+
+**Tests (red first against 0acb260):** 38 new tests in 2 files — 24 failed / 14 passed unfixed (the 14: 5 behavior-preservation tests + 9 static wiring proofs that pass in both states). `verify-brand-access.test.js`: helper resolves false on a rejecting pool, logs one error line with brand id + message, leaves no unhandledRejection, next request succeeds; owner/stranger/super-admin/missing-id behavior unchanged. `verify-brand-access-sites.test.js`: behavioral proof for all 20 importable outside-try sites (real routers dispatched via `router.handle` with the pool rejecting, signed-in non-super-admin + brand id → 403, and a registered unhandledRejection listener stayed silent) and static proof for the 8 server.js sites (shared-helper import from ./src/server/auth.js + the 403 guard line; server.js boots the pool + listener on import so tests never import it). Two existing tests (reviewers.test.js postReviewer, brand-settings-get.test.js getBrandSettings) encoded the old contract — helper throws, handler catch answers 500 — updated to the fail-closed 403 the issue acceptance allows ("a logged 403 or 500"); also red against the unfixed helper (verified by stashing the fix). Their `.resolves.toBeUndefined()` became a plain await: the 403 path returns res.
+
+**Gates (env -i HOME PATH):** suite 504 passed / 41 files (baseline 466/39), lint exit 0, typecheck exit 0, `node --check` clean on all five touched files, routes.snapshot.json unchanged. No frontend, migration, or production changes; no production probes. Rollback = revert the merge.
+
+**Needs a ruling:** the process-level net (`process.on('unhandledRejection')` that logs and keeps serving) — a separate small change if Brian wants it; not a replacement for this fix (it would turn a crash into a silently hung request).
+
+**Out of scope:** #677 (ensure-image) and #680 (public article read) stay closed per Brian's rulings; not reopened, not listed as findings.
+
+---
+
 ## 2026-11-29 — Issue #675: admin-bypass fail-open closed, brand-settings read owner-gated, two spend routes gated (draft PR into development)
 
 Third job on the seat's restored code hands, closing the auth follow-ups from the #671 survey. Branch `agent/forge-intelligence-issue-675` cut from `origin/development` e425934 (the #676 merge), worktree `worktrees/issue-675`; carries main Gibson's two docs commits (f380c52, dcc290a) recording Brian's #677/#680 rulings. Fix commit b1277e8, correction commit 695b4d7 (the 18 `!==` guards), + this docs commit.
@@ -4628,6 +4648,23 @@ delivered to Brian (approved); not yet committed to any repo.
 
 *(The accumulated session log moved out of WORKING-STATE.md so it stays the lean ~100-line pointer it is meant to be.)*
 
+
+---
+
+### 2026-08-05 — Quick Copy P1–P4 merged to development (promote-ready)
+
+**#560–#563 all merged to `development`.** Brian holding a single promote to main.
+
+| PR | Phase | What shipped |
+|----|-------|--------------|
+| #560 | P1 | Core `/app/quick-copy` + `/api/quick-copy`, Sonnet, variants 1–4, inline claim check |
+| #561 | P2 | Soften / Find source / recent prompts / handoff buttons |
+| #562 | P3 | Email+Social handoff consumers, `/product` tile, onboarding step |
+| #563 | P4 | Mark as used → weak `brain_patterns` write-back |
+
+Docs: `docs/QUICK-COPY.md`. Surface: Stage 4.8 in README when polish lands.
+
+**Not promoting to main until Brian's batch.**
 
 ---
 
