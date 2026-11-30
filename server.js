@@ -43,7 +43,7 @@ strategic substance, and never justify dropping or inventing a fact, example, or
 - Refer to a thing by the same noun each time rather than cycling synonyms for variety.`;
 import { resolveUtmParams, buildUtmString } from './src/server/utm.js';
 import { truncateStr, truncateAtSentence, stripEmDashes, finalizeArticleForStorage } from './src/server/text.js';
-import { clerkJWKS, SUPER_ADMIN_IDS, verifyBrandAccess, requireAuth, requireApiKeyScope, softAuth, mcpAuth, hashApiKey, lookupApiKey } from './src/server/auth.js';
+import { clerkJWKS, SUPER_ADMIN_IDS, verifyBrandAccess, requireAuth, requireApiKeyScope, softAuth, mcpAuth, hashApiKey, lookupApiKey, isValidAdminPassword } from './src/server/auth.js';
 import { callZernio, zernioPublish, getOrCreateZernioProfile, zernioGuard } from './src/server/zernio.js';
 import { forgeScrape, getBrandPageContent, discoverSubpages, _forgeScrapeRateLimited, FORGE_SCRAPE_RATE_PER_MIN } from './src/server/scrape.js';
 import { anthropic, claudeText, dateContext, streamTextWithFallback, ARTICLE_WRITER_MODELS } from './src/server/llm.js';
@@ -87,7 +87,7 @@ import zernioRouter from './src/server/routes/zernio.js';
 import zernioAdminRouter from './src/server/routes/zernio-admin.js';
 import videoRouter from './src/server/routes/video.js';
 import thePostCardGenRouter from './src/server/routes/the-post-card-gen.js';
-import { patchBrandSettings } from './src/server/brand-settings.js';
+import { patchBrandSettings, getBrandSettings } from './src/server/brand-settings.js';
 import { postReviewer, deleteReviewer } from './src/server/reviewers.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -2488,7 +2488,7 @@ app.use('/api/analytics', analyticsRouter); // 11 routes (mixed auth, per-route)
 // ── Brain Distill — convert human edits into writing rules ───────────────────
 app.post('/api/brain/distill/:brandProfileId', async (req, res) => {
   const { brandProfileId } = req.params;
-  const isCron = req.body?.adminPassword === process.env.ADMIN_RELAY_PASSWORD;
+  const isCron = isValidAdminPassword(req.body?.adminPassword);
   if (!isCron) {
     const authHeader = req.headers.authorization;
     if (!authHeader?.startsWith('Bearer ')) return res.status(401).json({ error: 'Unauthorized' });
@@ -2689,19 +2689,10 @@ app.use('/api/precog', requireAuth, precogRouter); // 5 routes -> src/server/rou
 
 // -- GET /api/brand-profiles/list
 // GET /api/brand-settings/:brandProfileId
-app.get('/api/brand-settings/:brandProfileId', requireAuth, async (req, res) => {
-  const { brandProfileId } = req.params;
-  try {
-    const r = await pool.query(
-      'SELECT id, brand_name, brand_url, article_base_url, article_url_suffix, logo_url, settings, created_at, updated_at FROM brand_profiles WHERE id = $1',
-      [brandProfileId]
-    );
-    if (!r.rows.length) return res.status(404).json({ error: 'Brand not found' });
-    res.json({ success: true, settings: r.rows[0] });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
+// Owner-gated (issue #675): requireAuth here + verifyBrandAccess inside the
+// handler. Body moved to src/server/brand-settings.js (getBrandSettings);
+// registration stays here so the route-inventory snapshot is unchanged.
+app.get('/api/brand-settings/:brandProfileId', requireAuth, getBrandSettings);
 
 // PATCH /api/brand-settings/:brandProfileId
 // Owner-gated (issue #671): requireAuth here + verifyBrandAccess inside the
@@ -9925,7 +9916,7 @@ function coldScanRateCheck(ip) {
 }
 
 app.post('/api/geo/cold-scan', async (req, res) => {
-  const isAdmin = req.body?.adminPassword && req.body.adminPassword === process.env.ADMIN_RELAY_PASSWORD;
+  const isAdmin = isValidAdminPassword(req.body?.adminPassword);
   if (!isAdmin) {
     const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || 'unknown';
     const limited = coldScanRateCheck(ip);
@@ -10017,7 +10008,7 @@ app.post('/api/geo/track-all', async (req, res) => {
 app.post('/api/geo/track/:brandProfileId', async (req, res) => {
   const { brandProfileId } = req.params;
   // Allow cron/admin bypass with adminPassword, otherwise require Clerk JWT
-  const isCron = req.body?.adminPassword === process.env.ADMIN_RELAY_PASSWORD;
+  const isCron = isValidAdminPassword(req.body?.adminPassword);
   if (!isCron) {
     const authHeader = req.headers.authorization;
     if (!authHeader?.startsWith('Bearer ')) return res.status(401).json({ error: 'Unauthorized' });
@@ -10607,7 +10598,7 @@ app.get('/api/digest/unsubscribe/:token', async (req, res) => {
   }
 });
 
-app.post('/api/utils/shorten-url', async (req, res) => {
+app.post('/api/utils/shorten-url', requireAuth, async (req, res) => {
   const { url, tags } = req.body;
   if (!url) return res.status(400).json({ error: 'url required' });
   const BITLY_TOKEN = process.env.BITLY_ACCESS_TOKEN;

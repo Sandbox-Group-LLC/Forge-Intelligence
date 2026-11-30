@@ -18,6 +18,29 @@
 import { pool } from './db.js';
 import { verifyBrandAccess } from './auth.js';
 
+// GET /api/brand-settings/:brandProfileId — handler extracted from server.js for
+// issue #675. The route was requireAuth but carried NO ownership check, so any
+// signed-in user could read any brand's settings by id (brand ids are public via
+// share links). Its PATCH twin below got verifyBrandAccess in #672; the GET now
+// carries the same guard. Owners and super admins pass; everyone else gets 403
+// before any read. The ownership lookup is INSIDE the try: on Express 4 + Node 22
+// an awaited call escaping an async handler ends the process — a failure must
+// answer 500. Registration stays in server.js (route-inventory snapshot unchanged).
+export async function getBrandSettings(req, res) {
+  const { brandProfileId } = req.params;
+  try {
+    if (!(await verifyBrandAccess(brandProfileId, req.userId))) return res.status(403).json({ error: 'Access denied' });
+    const r = await pool.query(
+      'SELECT id, brand_name, brand_url, article_base_url, article_url_suffix, logo_url, settings, created_at, updated_at FROM brand_profiles WHERE id = $1',
+      [brandProfileId]
+    );
+    if (!r.rows.length) return res.status(404).json({ error: 'Brand not found' });
+    res.json({ success: true, settings: r.rows[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+}
+
 export async function patchBrandSettings(req, res) {
   const { brandProfileId } = req.params;
   if (!(await verifyBrandAccess(brandProfileId, req.userId))) return res.status(403).json({ error: 'Access denied' });

@@ -29,6 +29,18 @@ export async function verifyBrandAccess(brandProfileId, userId) {
   return r.rows.length > 0;
 }
 
+// ── Admin-password bypass (issue #675) ───────────────────────────────────────
+// The cron/admin bypass is valid ONLY when ADMIN_RELAY_PASSWORD is a non-empty
+// string AND the supplied value equals it. The bare comparison
+// `req.body?.adminPassword === process.env.ADMIN_RELAY_PASSWORD` was true when
+// both sides were undefined (env unset + no password supplied), so every bypass
+// route failed OPEN. Unset means "no bypass", never "everyone bypasses". This is
+// the single place that decision lives; every former bare-comparison site calls
+// it instead of comparing against process.env directly.
+export function isValidAdminPassword(supplied) {
+  const expected = process.env.ADMIN_RELAY_PASSWORD;
+  return typeof expected === 'string' && expected.length > 0 && supplied === expected;
+}
 
 // ── Brand ownership verification ─────────────────────────────────────────────
 
