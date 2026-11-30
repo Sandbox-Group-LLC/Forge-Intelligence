@@ -10,7 +10,7 @@ import { timingSafeEqual } from 'crypto';
 import { pool } from '../db.js';
 import { anthropic, claudeText } from '../llm.js';
 import { safeParseLLM } from '../llm-json.js';
-import { requireAuth, verifyBrandAccess, clerkJWKS } from '../auth.js';
+import { requireAuth, verifyBrandAccess, clerkJWKS, isValidAdminPassword } from '../auth.js';
 import { callZernio, readZernioAnalytics } from '../zernio.js';
 import { buildXOAuthHeader, refreshXOAuth2Token } from '../x.js';
 import { buildGhostJWT } from '../ghost.js';
@@ -111,7 +111,7 @@ router.get('/patterns/:brandProfileId', requireAuth, async (req, res) => {
 router.post('/extract-patterns/:brandProfileId', async (req, res) => {
   const { brandProfileId } = req.params;
   // Allow cron/admin bypass with adminPassword, otherwise require Clerk JWT
-  const isCron = req.body?.adminPassword === process.env.ADMIN_RELAY_PASSWORD;
+  const isCron = isValidAdminPassword(req.body?.adminPassword);
   if (!isCron) {
     const authHeader = req.headers.authorization;
     if (!authHeader?.startsWith('Bearer ')) return res.status(401).json({ error: 'Unauthorized' });
@@ -648,7 +648,7 @@ router.post('/website-beacon', async (req, res) => {
 router.post('/sync/:brandProfileId', async (req, res) => {
   const { brandProfileId } = req.params;
   // Allow cron/admin bypass with adminPassword, otherwise require Clerk JWT
-  const isCron = req.body?.adminPassword === process.env.ADMIN_RELAY_PASSWORD;
+  const isCron = isValidAdminPassword(req.body?.adminPassword);
   if (!isCron) {
     const authHeader = req.headers.authorization;
     if (!authHeader?.startsWith('Bearer ')) return res.status(401).json({ error: 'Unauthorized' });

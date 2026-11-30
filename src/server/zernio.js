@@ -2,7 +2,7 @@
 // the decomposition. callZernio is the single HTTP primitive; the rest layer on
 // top (publish, profile create/ensure) plus the dev-only test guard.
 import { pool } from './db.js';
-import { verifyBrandAccess } from './auth.js';
+import { verifyBrandAccess, isValidAdminPassword } from './auth.js';
 
 export const zernioGuard = (req, res) => {
   // Reject on production
@@ -12,7 +12,7 @@ export const zernioGuard = (req, res) => {
     return false;
   }
   // Admin password gate
-  if (req.body?.adminPassword !== process.env.ADMIN_RELAY_PASSWORD) {
+  if (!isValidAdminPassword(req.body?.adminPassword)) {
     res.status(403).json({ success: false, error: 'Unauthorized' });
     return false;
   }
