@@ -1,8 +1,9 @@
 // Publishing queue routes (CRUD + lifecycle), extracted from server.js during
 // the route-group phase — part 1 of 3 for the publishing subsystem (queue /
 // channels / publish-dispatcher). Mounted at /api/publishing with NO mount-level
-// auth — MIXED (queue/:id/title, backfill-queue, queue/:itemId PATCH are open;
-// rest requireAuth). Multiple routers share the /api/publishing mount (channels
+// auth — all routes requireAuth (issue #674 gated queue/:id/title,
+// queue/:itemId PATCH and backfill-queue; backfill is super-admin only).
+// Multiple routers share the /api/publishing mount (channels
 // + publish dispatcher follow in their own files). Pure move: bodies verbatim,
 // only registration lines changed. NOTE: 2 dead duplicate POST backfill-queue
 // registrations (unreachable in Express) were dropped here -> route count 213->211.
@@ -10,6 +11,7 @@ import express from 'express';
 import { createHmac, randomBytes } from 'crypto';
 import { pool } from '../db.js';
 import { requireAuth, verifyBrandAccess } from '../auth.js';
+import { patchQueueTitle, patchQueueItem, backfillQueue } from '../publishing-queue-writes.js';
 import { buildXOAuthHeader } from '../x.js';
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
@@ -264,19 +266,10 @@ router.get('/log/:queueItemId', requireAuth, async (req, res) => {
   }
 });
 
-router.patch('/queue/:id/title', async (req, res) => {
-  const { title } = req.body;
-  if (!title?.trim()) return res.status(400).json({ error: 'title required' });
-  try {
-    await pool.query(
-      `UPDATE publishing_queue SET title = $1, updated_at = NOW() WHERE id = $2`,
-      [title.trim(), req.params.id]
-    );
-    res.json({ success: true });
-  } catch(e) {
-    res.status(500).json({ success: false, error: e.message });
-  }
-});
+// PATCH /api/publishing/queue/:id/title — inline title edit. Owner-gated (issue
+// #674): requireAuth here + resolve the row's brand and verifyBrandAccess inside
+// the handler (src/server/publishing-queue-writes.js). 404 missing, 403 non-owner.
+router.patch('/queue/:id/title', requireAuth, patchQueueTitle);
 
 router.post('/queue/:id/archive', requireAuth, async (req, res) => {
   try {
@@ -400,36 +393,11 @@ router.get('/queue/:brandProfileId', requireAuth, async (req, res) => {
   }
 });
 
-router.post('/backfill-queue', async (req, res) => {
-  try {
-    const bpRows = await pool.query(`SELECT id FROM brand_profiles WHERE is_active = true`);
-    let totalStaged = 0;
-    for (const bp of bpRows.rows) {
-      const safeId = bp.id.replace(/-/g, '_');
-      const tableName = `generated_content_${safeId}`;
-      const tableExists = await pool.query(
-        `SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name=$1`,
-        [tableName]
-      );
-      if (!tableExists.rows.length) continue;
-      const approved = await pool.query(
-        `SELECT id, title FROM ${tableName} WHERE compliance_status = 'approved'`
-      ).catch(() => ({ rows: [] }));
-      for (const art of approved.rows) {
-        const r = await pool.query(
-          `INSERT INTO publishing_queue (brand_profile_id, content_id, title, status, created_at, updated_at)
-           VALUES ($1, $2, $3, 'staged', NOW(), NOW())
-           ON CONFLICT (content_id) DO NOTHING`,
-          [bp.id, art.id, art.title || 'Untitled']
-        ).catch(() => ({ rowCount: 0 }));
-        if (r.rowCount > 0) totalStaged++;
-      }
-    }
-    res.json({ success: true, staged: totalStaged });
-  } catch(e) {
-    res.status(500).json({ success: false, error: e.message });
-  }
-});
+// POST /api/publishing/backfill-queue — platform-wide staging sweep. Super-admin
+// gated (issue #674): requireAuth here + SUPER_ADMIN_IDS check inside the handler
+// (src/server/publishing-queue-writes.js). It iterates every active brand and has
+// no client caller, so it is an operator action, not a brand-scoped one.
+router.post('/backfill-queue', requireAuth, backfillQueue);
 
 router.get('/queue', requireAuth, async (req, res) => {
   try {
@@ -445,29 +413,10 @@ router.get('/queue', requireAuth, async (req, res) => {
   }
 });
 
-router.patch('/queue/:itemId', async (req, res) => {
-  const { itemId } = req.params;
-  const { channels, scheduledAt, status, publishResults } = req.body;
-  try {
-    const fields = [];
-    const vals = [];
-    let i = 1;
-    if (channels !== undefined) { fields.push(`channels = $${i++}`); vals.push(JSON.stringify(channels)); }
-    if (scheduledAt !== undefined) { fields.push(`scheduled_at = $${i++}`); vals.push(scheduledAt || null); }
-    if (status !== undefined) { fields.push(`status = $${i++}`); vals.push(status); }
-    if (publishResults !== undefined) {
-      // Merge into existing publish_results, not overwrite
-      fields.push(`publish_results = COALESCE(publish_results, '{}'::jsonb) || $${i++}::jsonb`);
-      vals.push(JSON.stringify(publishResults));
-    }
-    fields.push(`updated_at = NOW()`);
-    vals.push(itemId);
-    await pool.query(`UPDATE publishing_queue SET ${fields.join(', ')} WHERE id = $${i}`, vals);
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
+// PATCH /api/publishing/queue/:itemId — channels / schedule / status / results.
+// Owner-gated (issue #674): requireAuth here + resolve the row's brand and
+// verifyBrandAccess inside the handler (src/server/publishing-queue-writes.js).
+router.patch('/queue/:itemId', requireAuth, patchQueueItem);
 
 router.delete('/queue/:itemId', requireAuth, async (req, res) => {
   const { itemId } = req.params;

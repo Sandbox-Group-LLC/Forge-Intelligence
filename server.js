@@ -88,6 +88,7 @@ import zernioAdminRouter from './src/server/routes/zernio-admin.js';
 import videoRouter from './src/server/routes/video.js';
 import thePostCardGenRouter from './src/server/routes/the-post-card-gen.js';
 import { patchBrandSettings } from './src/server/brand-settings.js';
+import { postReviewer, deleteReviewer } from './src/server/reviewers.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -6683,25 +6684,14 @@ app.get('/api/reviewers/:brandProfileId', requireAuth, async (req, res) => {
 });
 
 // POST /api/reviewers — add reviewer
-app.post('/api/reviewers', async (req, res) => {
-  const { brandProfileId, name, email, title } = req.body;
-  if (!brandProfileId || !name || !email) return res.status(400).json({ error: 'brandProfileId, name, email required' });
-  try {
-    const result = await pool.query(
-      'INSERT INTO reviewers (brand_profile_id, name, email, title) VALUES ($1,$2,$3,$4) RETURNING *',
-      [brandProfileId, name, email, title || '']
-    );
-    res.json({ success: true, reviewer: result.rows[0] });
-  } catch(e) { res.status(500).json({ success: false, error: e.message }); }
-});
+// Owner-gated (issue #674): requireAuth here + verifyBrandAccess inside the
+// handler. Body moved verbatim to src/server/reviewers.js; registration stays
+// here so the route-inventory snapshot is unchanged.
+app.post('/api/reviewers', requireAuth, postReviewer);
 
-// DELETE /api/reviewers/:id
-app.delete('/api/reviewers/:id', async (req, res) => {
-  try {
-    await pool.query('DELETE FROM reviewers WHERE id = $1', [req.params.id]);
-    res.json({ success: true });
-  } catch(e) { res.status(500).json({ success: false, error: e.message }); }
-});
+// DELETE /api/reviewers/:id — owner-gated (issue #674): the handler resolves the
+// row's brand first, then verifyBrandAccess. 404 missing row, 403 non-owner.
+app.delete('/api/reviewers/:id', requireAuth, deleteReviewer);
 
 
 

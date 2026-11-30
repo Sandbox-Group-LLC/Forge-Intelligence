@@ -4,6 +4,26 @@ Long-form retrospective archive (renamed from `PLAN.md`). Dated session logs, de
 
 ---
 
+## 2026-11-29 — Issue #674: six ungated write routes owner-gated (draft PR into development)
+
+Second job on the seat's restored code hands, follow-up to #671/#672. Branch `agent/forge-intelligence-issue-674` cut from `origin/development` 53e3189, worktree `worktrees/issue-674`. Fix commit 72ac73b + this docs commit.
+
+**The bug:** the #672 sibling survey found six more write routes with no authentication, all confirmed open on production by main Gibson with made-up ids (#674): POST /api/reviewers + DELETE /api/reviewers/:id, PATCH /api/content/:brandSafeId/:contentId (also raw table-name interpolation), PATCH /api/publishing/queue/:id/title + /queue/:itemId, POST /api/publishing/backfill-queue. Brand ids are public, so none needed a secret to exploit.
+
+**The fix (commit 72ac73b):** same #672 pattern — `requireAuth` on the registration + an ownership check in the handler. Handlers extracted verbatim to `src/server/reviewers.js`, `src/server/content-edit.js`, `src/server/publishing-queue-writes.js` (db+auth imports only, mockable); registrations stay in server.js / routes/content.js / routes/publishing-queue.js so `routes.snapshot.json` is unchanged. Row-id-only routes (reviewer DELETE, both queue PATCHes) resolve the row's brand first: 404 missing, 403 non-owner, 401 no session, owner succeeds. The content PATCH validates `brandSafeId` against a strict UUID-with-underscores allowlist and resolves it to a real brand BEFORE any SQL; the table name is derived from the resolved row id, never the path segment. backfill-queue iterates every active brand and has no client caller → gated to super admins (`SUPER_ADMIN_IDS`, the /api/admin idiom), not brand ownership.
+
+**Caller verification (grep before gating):** reviewers POST/DELETE → signed-in BrandSettingsPage (global fetch interceptor injects the Clerk Bearer); content PATCH + both queue PATCHes → signed-in PublishingQueuePage (explicit `ah` Bearer header); backfill-queue → no caller anywhere in src/, scripts/, or server-internal fetches. No server-to-server HTTP callers of the gated routes (the republish hop targets /api/publishing/publish, out of scope).
+
+**Left out — needs a ruling (#677):** POST /api/articles/:brandSlug/:articleSlug/ensure-image has a documented anonymous caller: PublicArticlePage (mounted at `/articles/:brandSlug/:articleSlug` with "no AppProvider needed", main.tsx:175) fires it on load when `heroImageUrl` is missing, with no auth header; the article GET beside it (server.js:990) is public. Gating it blindly would 401 signed-out readers and silently kill hero-image generation on public articles (the page swallows the error). Left ungated; evidence + options in the PR's "Needs a ruling" section.
+
+**Out of scope (#675, tracked separately):** the admin-password bypass that fails open when `ADMIN_RELAY_PASSWORD` is unset, the missing ownership check on GET /api/brand-settings/:brandProfileId, and the two anonymous spend routes (/api/utils/shorten-url, /api/publishing/generate-post-copy).
+
+**Tests/gates:** 9 wiring guards (3 files, shown red against the unfixed code first: 9 failed / exit 1) + 49 behavioral tests (reviewers 16, content-edit 12, publishing-queue-writes 22) with mocked pool/jose. Suite 354 passed / 36 files (baseline 295/30), `npm run lint` exit 0, `npm run typecheck` exit 0, `node --check` clean on all six changed JS files, `routes.snapshot.json` unchanged. No frontend, migration, or production changes; no production probes. Rollback = revert the merge.
+
+**Verification (main Gibson, 2026-11-29, 10:01 to 10:11 PM PST):** the three gates re-run in a clean environment; the six new test files re-run against the unfixed code (all six red); the production diff read in full; every caller checked against the client code. One correction, in a third commit: `postReviewer` called `verifyBrandAccess` outside its `try`, the same shape as eight older routes, and on this image (Node 22, Express 4, no process-level handler) an error there ends the process. Moved inside, with a test that was red first (suite 354 / 36). The eight older sites are #678. The seventh route, ensure-image, is #677: read from the handler, its anonymous cost is bounded to one generation per image-less article, because it returns the existing image before generating.
+
+---
+
 ## 2026-11-29 — Issue #671: PATCH /api/brand-settings owner-gated (PR #672, draft awaiting Brian)
 
 First job on the seat's restored code hands (Brian: "give the Forge Intelligence bot its code hands back"), run on the new Qwen plan per main Gibson. Branch `agent/forge-intelligence-issue-671` cut from `origin/development` 3e0aaef, worktree `worktrees/issue-671`.
