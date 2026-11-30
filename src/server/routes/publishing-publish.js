@@ -1,14 +1,15 @@
 // Publishing dispatcher (generate-post-copy + the publish fan-out) — part 3 of 3
 // of the publishing subsystem. Mounted at /api/publishing (shares the prefix
-// with publishing-queue + publishing-channels). Both routes are open (they do
-// inline cron-bypass-OR-Clerk auth via jwtVerify). runScheduledPublishes (the
-// scheduled-publish runner) is exported for the cron tick in server.js.
+// with publishing-queue + publishing-channels). generate-post-copy is requireAuth
+// (issue #675 — it spends LLM tokens); publish does inline cron-bypass-OR-Clerk
+// auth via jwtVerify. runScheduledPublishes (the scheduled-publish runner) is
+// exported for the cron tick in server.js.
 import express from 'express';
 import { jwtVerify } from 'jose';
 import { createHmac } from 'crypto';
 import { pool } from '../db.js';
 import { anthropic, claudeText } from '../llm.js';
-import { clerkJWKS, verifyBrandAccess } from '../auth.js';
+import { clerkJWKS, verifyBrandAccess, requireAuth, isValidAdminPassword } from '../auth.js';
 import { resolveUtmParams, buildUtmString } from '../utm.js';
 import { toArticleSlug, withPublicArticleSlug } from '../../lib/article-slug.js';
 import { stripSocialMarkdown } from '../text.js';
@@ -105,7 +106,7 @@ const PORT = process.env.PORT || 3000;
 
 const router = express.Router();
 
-router.post('/generate-post-copy', async (req, res) => {
+router.post('/generate-post-copy', requireAuth, async (req, res) => {
   const { title, headings, readMinutes, articleUrl } = req.body;
   try {
     const copyRes = await anthropic.messages.create({
@@ -141,7 +142,7 @@ Output only the post text.` }]
 
 router.post('/publish', async (req, res) => {
   // Allow scheduler to call without user auth via adminPassword
-  const isCron = req.body?.adminPassword === process.env.ADMIN_RELAY_PASSWORD;
+  const isCron = isValidAdminPassword(req.body?.adminPassword);
   if (!isCron) {
     const authHeader = req.headers.authorization;
     if (!authHeader?.startsWith('Bearer ')) return res.status(401).json({ error: 'Unauthorized' });

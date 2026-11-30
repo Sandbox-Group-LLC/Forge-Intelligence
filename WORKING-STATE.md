@@ -18,11 +18,19 @@ This is the _current pointer_ doc — the long-form retrospective archive lives 
 
 ---
 
+### 2026-11-29 — Issue #675 fixed: admin-bypass fail-open, brand-settings read ownership, two spend routes (draft PR)
+
+**#675 fixed in a DRAFT PR against `development`, awaiting Brian's review/merge/promote.** Third job on the restored code hands. (1) The admin-password bypass failed OPEN when `ADMIN_RELAY_PASSWORD` was unset (`undefined === undefined`); one helper `isValidAdminPassword` (src/server/auth.js) now owns the decision — valid only when the env var is a non-empty string AND the supplied value matches. All 24 comparisons against the env var go through it: the 6 `===` bypasses AND the 18 `!==` guards (relay SQL, key minting, seed-brain, reset-brand-paid, sweep-expired-previews, backfills, digest senders, geo/track-all, IndexNow, zernioGuard) — main Gibson sent the first pass back because the `!==` guards fail open identically (`undefined !== undefined` is false); leaving them was wrong. (2) GET /api/brand-settings/:brandProfileId got `verifyBrandAccess` (extracted to `getBrandSettings`, guard inside the try; owner/super-admin read, 403 otherwise, 500 on lookup failure). (3) `requireAuth` on the two anonymous spend routes (shorten-url, generate-post-copy) — only caller is the signed-in PublishingQueuePage. Branch `agent/forge-intelligence-issue-675` (fix b1277e8 + correction 695b4d7 + this docs commit). 466 tests / 39 files, lint + typecheck exit 0, route snapshot unchanged; grep shows zero `===`/`!==` against the env var outside the helper comment.
+
+**Out of scope:** #678 (ownership checks outside any try). #677/#680 stay closed per Brian's rulings.
+
+---
+
 ### 2026-11-29 — Issue #674 fixed: six ungated write routes owner-gated (draft PR)
 
 **#674 (P1) fixed in a DRAFT PR against `development`, awaiting Brian's review/merge/promote.** Six write routes had no auth (reviewers POST/DELETE, content PATCH `/:brandSafeId/:contentId`, publishing-queue title/item PATCH, backfill-queue). Now `requireAuth` + ownership: brand-in-body/URL → `verifyBrandAccess`; row-id-only → resolve the row's brand (404 missing) then `verifyBrandAccess` (403); content PATCH validates `brandSafeId` (strict UUID-underscore allowlist) and resolves a real brand before SQL, table name from the resolved row not the path; backfill-queue is platform-wide → super-admin only. Handlers extracted to `src/server/{reviewers,content-edit,publishing-queue-writes}.js`, route snapshot unchanged. Branch `agent/forge-intelligence-issue-674` (fix 72ac73b + this docs commit). 354 tests / 36 files, lint + typecheck exit 0.
 
-**Needs a ruling — ensure-image left ungated (tracked as #677):** `POST /api/articles/:brandSlug/:articleSlug/ensure-image` has a documented anonymous caller (PublicArticlePage fires it on load for signed-out readers; the article GET is public). Gating it blindly breaks hero images on public articles. Evidence + options in the PR.
+**Ruled not an issue — ensure-image left ungated (#677, closed):** `POST /api/articles/:brandSlug/:articleSlug/ensure-image` has a documented anonymous caller (PublicArticlePage fires it on load for signed-out readers; the article GET is public). Gating it blindly breaks hero images on public articles. Brian, 2026-11-29: images are generated when the article is written and again at publish time, so the route is a retry on first view. The read-side observation from this verification, #680, was closed on Brian's ruling (not a concern).
 
 **Out of scope (#675):** admin-password fail-open when env unset · GET brand-settings ownership check · anonymous spend routes (shorten-url, generate-post-copy).
 

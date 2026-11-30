@@ -22,7 +22,7 @@ describe('brand-settings PATCH wiring (issue #671)', () => {
 
   it('imports the handler from src/server/brand-settings.js', () => {
     expect(serverSrc).toMatch(
-      /import\s*\{\s*patchBrandSettings\s*\}\s*from\s*'\.\/src\/server\/brand-settings\.js'/
+      /import\s*\{[^}]*patchBrandSettings[^}]*\}\s*from\s*'\.\/src\/server\/brand-settings\.js'/
     );
   });
 });
