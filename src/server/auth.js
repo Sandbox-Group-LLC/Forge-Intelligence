@@ -22,11 +22,21 @@ export const SUPER_ADMIN_IDS = [
 export async function verifyBrandAccess(brandProfileId, userId) {
   if (!brandProfileId || !userId) return false;
   if (SUPER_ADMIN_IDS.includes(userId)) return true;
-  const r = await pool.query(
-    'SELECT id FROM brand_profiles WHERE id = $1 AND clerk_user_id = $2',
-    [brandProfileId, userId]
-  );
-  return r.rows.length > 0;
+  try {
+    const r = await pool.query(
+      'SELECT id FROM brand_profiles WHERE id = $1 AND clerk_user_id = $2',
+      [brandProfileId, userId]
+    );
+    return r.rows.length > 0;
+  } catch (e) {
+    // Fail closed (#678): a database error here must never escape the handler.
+    // Express 4 ignores the returned promise and Node 22 exits on an unhandled
+    // rejection, so an escaping error ends the process for every in-flight
+    // request. Log one line and deny — the route answers its normal non-owner
+    // response (403 on most) and the next request succeeds.
+    console.error(`[AUTH] verifyBrandAccess lookup failed for brand ${brandProfileId}: ${e.message}`);
+    return false;
+  }
 }
 
 // ── Admin-password bypass (issue #675) ───────────────────────────────────────
