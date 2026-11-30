@@ -110,15 +110,16 @@ describe('getBrandSettings — the ownership-gated read', () => {
     expect(res.body).toEqual({ error: 'Brand not found' });
   });
 
-  // The ownership lookup is a database call inside the try. If it throws,
-  // the handler must answer 500, not reject and kill the process.
-  it('answers 500 when the ownership lookup fails, instead of rejecting', async () => {
+  // The ownership lookup is a database call inside the try. Since #678
+  // verifyBrandAccess fails closed itself (logs one line + returns false), so a
+  // DB error answers the non-owner 403 — never a rejection that kills the process.
+  it('answers 403 (fail closed) when the ownership lookup fails, instead of rejecting', async () => {
     pool.query.mockRejectedValueOnce(new Error('connection terminated'));
     const req = { params: { brandProfileId: BRAND }, userId: 'user_owner' };
     const res = fakeRes();
-    await expect(getBrandSettings(req, res)).resolves.toBeUndefined();
-    expect(res.statusCode).toBe(500);
-    expect(res.body).toEqual({ success: false, error: 'connection terminated' });
+    await getBrandSettings(req, res); // must resolve, never reject (the 403 path returns res)
+    expect(res.statusCode).toBe(403);
+    expect(res.body).toEqual({ error: 'Access denied' });
   });
 });
 

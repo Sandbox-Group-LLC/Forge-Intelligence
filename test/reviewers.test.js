@@ -140,15 +140,17 @@ describe('postReviewer — the gated insert', () => {
     expect(insert[1][3]).toBe('');
   });
 
-  // The ownership lookup is a database call. If it throws with nothing catching,
-  // Express 4 drops the promise and Node 22 ends the process. It must answer 500.
-  it('answers 500 when the ownership lookup itself fails, instead of rejecting', async () => {
+  // The ownership lookup is a database call. Since #678 verifyBrandAccess itself
+  // fails closed (logs one line + returns false), so a DB error answers the
+  // non-owner 403 here — never a rejection that Express 4 drops and Node 22
+  // turns into a process exit.
+  it('answers 403 (fail closed) when the ownership lookup itself fails, instead of rejecting', async () => {
     pool.query.mockRejectedValueOnce(new Error('connection terminated'));
     const req = { body: validBody, userId: 'user_owner' };
     const res = fakeRes();
-    await expect(postReviewer(req, res)).resolves.toBeUndefined();
-    expect(res.statusCode).toBe(500);
-    expect(res.body).toEqual({ success: false, error: 'connection terminated' });
+    await postReviewer(req, res); // must resolve, never reject (the 403 path returns res)
+    expect(res.statusCode).toBe(403);
+    expect(res.body).toEqual({ error: 'Access denied' });
     expect(pool.query).toHaveBeenCalledTimes(1); // the failed lookup only; no INSERT attempted
   });
 });
