@@ -46,7 +46,7 @@ import { truncateStr, truncateAtSentence, stripEmDashes, finalizeArticleForStora
 import { clerkJWKS, SUPER_ADMIN_IDS, verifyBrandAccess, requireAuth, requireApiKeyScope, softAuth, mcpAuth, hashApiKey, lookupApiKey, isValidAdminPassword } from './src/server/auth.js';
 import { callZernio, zernioPublish, getOrCreateZernioProfile, zernioGuard } from './src/server/zernio.js';
 import { forgeScrape, getBrandPageContent, discoverSubpages, _forgeScrapeRateLimited, FORGE_SCRAPE_RATE_PER_MIN } from './src/server/scrape.js';
-import { parseCompetitorList, resolveCompetitorDomains, gatherCompetitorContent, findParsedCompetitor, matchParsedCompetitor, nameFromMarkdown, normalizeSite, cacheKey, renderCompetitorBlocks } from './src/server/competitive-intel.js';
+import { parseCompetitorList, resolveCompetitorDomains, gatherCompetitorContent, findParsedCompetitor, matchParsedCompetitor, parseModelCompetitors, nameFromMarkdown, normalizeSite, cacheKey, renderCompetitorBlocks } from './src/server/competitive-intel.js';
 import { anthropic, claudeText, dateContext, streamTextWithFallback, ARTICLE_WRITER_MODELS } from './src/server/llm.js';
 import { CITATION_ENGINES, isCited, findCitedSection, urlHasDomain, coldScan, extractDomain } from './src/server/geoProbe.js';
 import { installLogCapture, logBuffer, logSSEClients, errorAggregates } from './src/server/logging.js';
@@ -3718,6 +3718,7 @@ CONSTRAINTS:
 - Quote the competitor's exact language when citing a claim.
 - Tone: intelligence briefing, not attack ad. Board-ready.
 - Limit to 2-4 vulnerabilities per competitor (highest signal only).
+- QUOTING: inside every string value, write quoted language with single quotes, like 'The #1 GTM Platform'. Never put a double-quote character inside a string value.
 
 Respond with ONLY valid JSON — no markdown, no code fences:
 {
@@ -3746,15 +3747,10 @@ Respond with ONLY valid JSON — no markdown, no code fences:
       messages: [{ role: 'user', content: pvaPrompt + STRATEGY_NO_EM_DASH }]
     });
 
-    // Hardened parse — the quote-dense PVA output ("quote the competitor's exact
-    // language") routinely contains trailing commas / smart quotes / control chars
-    // that the old raw JSON.parse rejected, silently zeroing out real findings.
-    // safeParseLLM is the same cascade the rest of server.js uses.
-    let pvaData = { competitors: [] };
-    try {
-      const parsed = safeParseLLM(pvaRes.content[0].text, 'object', 'strategy-pva');
-      if (parsed && Array.isArray(parsed.competitors)) pvaData = parsed;
-    } catch(e) { console.warn('[STRATEGY] PVA parse failed:', e.message, '| head:', (pvaRes.content[0]?.text || '').slice(0, 300)); }
+    // The answers are quote-dense, and a model that puts straight double quotes
+    // inside a string value is not JSON; parseModelCompetitors repairs that
+    // instead of silently zeroing out real findings.
+    const pvaData = parseModelCompetitors(pvaRes.content[0].text, 'strategy-pva');
 
     const pvaCount = pvaData.competitors?.reduce((sum, c) => sum + (c.vulnerabilities?.length || 0), 0) || 0;
     // Never fail silently: if we scraped content but got zero vulnerabilities, log
@@ -3792,6 +3788,7 @@ CONSTRAINTS:
 - Tone: clinical, not combative. Maps messaging terrain, doesn't bash.
 - Every fault line must include quoted language + frequency + counter-position.
 - Limit to 2-4 fault lines per competitor (highest signal only).
+- QUOTING: inside every string value, write quoted language with single quotes, like 'The #1 GTM Platform'. Never put a double-quote character inside a string value.
 - Board-ready. A CMO presents this.
 
 Respond with ONLY valid JSON — no markdown, no code fences:
@@ -3821,11 +3818,7 @@ Respond with ONLY valid JSON — no markdown, no code fences:
       messages: [{ role: 'user', content: faultLinesPrompt + STRATEGY_NO_EM_DASH }]
     });
 
-    let faultLinesData = { competitors: [] };
-    try {
-      const parsed = safeParseLLM(flRes.content[0].text, 'object', 'strategy-faultlines');
-      if (parsed && Array.isArray(parsed.competitors)) faultLinesData = parsed;
-    } catch(e) { console.warn('[STRATEGY] Fault Lines parse failed:', e.message, '| head:', (flRes.content[0]?.text || '').slice(0, 300)); }
+    const faultLinesData = parseModelCompetitors(flRes.content[0].text, 'strategy-faultlines');
 
     const flCount = faultLinesData.competitors?.reduce((sum, c) => sum + (c.faultLines?.length || 0), 0) || 0;
     if (flCount === 0 && competitorData.some(c => c.scrapedLength > 500)) {

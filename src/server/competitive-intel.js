@@ -350,6 +350,54 @@ export function matchParsedCompetitor(parsed, comp) {
   return name !== '' && (name === String(comp.name ?? '').toLowerCase() || name === String(comp.input ?? '').toLowerCase());
 }
 
+/**
+ * Sonnet obeys "quote their exact language" by putting straight double quotes
+ * INSIDE a JSON string value: "License feeds into your warehouse" and "Embed
+ * signals in your product". That is not JSON, the shared cascade cannot repair
+ * it, and the whole answer used to be thrown away (one tool per run, at
+ * random). A quote only closes a string when the next non-space character is a
+ * delimiter; otherwise it is inner and gets escaped. Valid JSON never has
+ * anything but a delimiter after a closing quote, so this changes nothing for
+ * an answer that was already well formed.
+ */
+export function escapeInnerQuotes(text) {
+  const s = String(text ?? '');
+  let out = '';
+  let inString = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (!inString) { out += ch; if (ch === '"') inString = true; continue; }
+    if (ch === '\\') { out += ch + (s[i + 1] ?? ''); i++; continue; }
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < s.length && /\s/.test(s[j])) j++;
+      if (j >= s.length || ':,}]'.includes(s[j])) { out += ch; inString = false; continue; }
+      out += '\\"';
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+/**
+ * A strategy answer ({ competitors: [...] }) through the shared cascade, then
+ * through the inner-quote repair. Never throws; an unparseable answer is an
+ * empty list, and the route's zero-check warning carries the raw head.
+ */
+export function parseModelCompetitors(text, label) {
+  try {
+    const parsed = safeParseLLM(text, 'object', label);
+    if (parsed && Array.isArray(parsed.competitors)) return parsed;
+  } catch { /* inner quotes: try the repair */ }
+  try {
+    const bare = String(text ?? '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+    const parsed = JSON.parse(escapeInnerQuotes(bare));
+    if (parsed && Array.isArray(parsed.competitors)) return parsed;
+  } catch { /* not recoverable */ }
+  return { competitors: [] };
+}
+
 /** The first parsed competitor that belongs to `comp`, or undefined. */
 export function findParsedCompetitor(list, comp) {
   return (Array.isArray(list) ? list : []).find((c) => matchParsedCompetitor(c, comp));
