@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
+  escapeInnerQuotes,
+  parseModelCompetitors,
   parseCompetitorList,
   looksLikeSite,
   normalizeSite,
@@ -16,6 +18,36 @@ import {
 // A Sonar-shaped answer, the way api.perplexity.ai/chat/completions returns it.
 const sonar = (content) => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }] }) });
 const neverFetch = async () => { throw new Error('no network in tests'); };
+
+describe('parseModelCompetitors', () => {
+  it('escapes only the double quotes a model put inside a string value, and leaves well-formed JSON alone', () => {
+    // the exact line that threw away a real Fault Lines answer (OfferPlan, 2026-11-30)
+    const broken = '{\n  "competitors": [\n    {\n      "id": "C1",\n      "url": "https://autobound.ai",\n      "name": "Autobound",\n      "faultLines": [\n        {\n          "theirLanguage": "License feeds into your warehouse" and "Embed signals in your product",\n          "frequency": "Navigation-level",\n          "context": "Headline: "700+ signals" (repeated)",\n          "differentiationAngle": "Position around decisiveness.",\n          "priority": "high"\n        }\n      ]\n    }\n  ]\n}';
+    const repaired = JSON.parse(escapeInnerQuotes(broken));
+    expect(repaired.competitors[0].faultLines[0].theirLanguage).toBe('License feeds into your warehouse" and "Embed signals in your product');
+    expect(repaired.competitors[0].faultLines[0].context).toBe('Headline: "700+ signals" (repeated)');
+    expect(repaired.competitors[0].faultLines[0].priority).toBe('high');
+    const fine = '{"competitors":[{"id":"C1","name":"It\'s \\"quoted\\" already","vulnerabilities":[]}],"extra":[ "a" , "b" ]}';
+    expect(escapeInnerQuotes(fine)).toBe(fine);
+    expect(JSON.parse(escapeInnerQuotes(fine)).competitors[0].name).toBe('It\'s "quoted" already');
+  });
+  it('reads an answer through the cascade, then through the repair, and is an empty list for anything else', () => {
+    const inner = '"theirLanguage": "License feeds into your warehouse" and "Embed signals in your product"';
+    const cases = [
+      '{"competitors":[{"id":"C1","vulnerabilities":[1]}]}',
+      '{\n "competitors": [ { "id": "C1", ' + inner + ', "priority": "high" } ]\n}',
+      '```json\n{"competitors":[{"id":"C1",' + inner + '}]}\n```',
+    ];
+    for (const text of cases) {
+      const out = parseModelCompetitors(text, 'test');
+      expect(out.competitors).toHaveLength(1);
+      expect(out.competitors[0].id).toBe('C1');
+    }
+    expect(parseModelCompetitors('I could not do that.', 'test')).toEqual({ competitors: [] });
+    expect(parseModelCompetitors('{"other": 1}', 'test')).toEqual({ competitors: [] });
+    expect(parseModelCompetitors('', 'test')).toEqual({ competitors: [] });
+  });
+});
 
 describe('parseCompetitorList', () => {
   it('a prose factualGround textarea yields no names (splitting it on commas would make every clause a company), so the discovered list is used', () => {
