@@ -46,6 +46,7 @@ import { truncateStr, truncateAtSentence, stripEmDashes, finalizeArticleForStora
 import { clerkJWKS, SUPER_ADMIN_IDS, verifyBrandAccess, requireAuth, requireApiKeyScope, softAuth, mcpAuth, hashApiKey, lookupApiKey, isValidAdminPassword } from './src/server/auth.js';
 import { callZernio, zernioPublish, getOrCreateZernioProfile, zernioGuard } from './src/server/zernio.js';
 import { forgeScrape, getBrandPageContent, discoverSubpages, _forgeScrapeRateLimited, FORGE_SCRAPE_RATE_PER_MIN } from './src/server/scrape.js';
+import { parseCompetitorList, resolveCompetitorDomains, gatherCompetitorContent, findParsedCompetitor, matchParsedCompetitor, nameFromMarkdown, normalizeSite, cacheKey, renderCompetitorBlocks } from './src/server/competitive-intel.js';
 import { anthropic, claudeText, dateContext, streamTextWithFallback, ARTICLE_WRITER_MODELS } from './src/server/llm.js';
 import { CITATION_ENGINES, isCited, findCitedSection, urlHasDomain, coldScan, extractDomain } from './src/server/geoProbe.js';
 import { installLogCapture, logBuffer, logSSEClients, errorAggregates } from './src/server/logging.js';
@@ -3578,29 +3579,39 @@ app.post('/api/strategy/competitive-intel/:brandProfileId', requireAuth, async (
     const pd = brand.profile_data || {};
 
     // Competitors source: prefer factualGround.competitors (user-verified) when present,
-    // otherwise use Context Hub's discoveredCompetitors. Field shape can be:
-    //   - string (newline or comma separated, textarea input from Brand Settings UI)
-    //   - string[] (legacy)
-    //   - {name, url}[] (earlier experiment)
+    // otherwise use Context Hub's discoveredCompetitors. Entries may be websites
+    // or bare company names; a name is resolved to its official site below.
+    // parseCompetitorList (src/server/competitive-intel.js) takes only
+    // site-like tokens from a prose textarea, skips entries that are not a
+    // company ("Status quo: a senior person reads..."), and dedupes.
     const rawFg = brand.settings?.factualGround?.competitors;
-    let fgList = [];
-    if (Array.isArray(rawFg)) {
-      fgList = rawFg;
-    } else if (typeof rawFg === 'string') {
-      fgList = rawFg.split(/[\n,]/).map(s => s.trim()).filter(Boolean);
+    const parsedList = parseCompetitorList(rawFg, pd.discoveredCompetitors);
+    if (parsedList.skipped.length) {
+      console.log(`[STRATEGY] Skipped ${parsedList.skipped.length} entr${parsedList.skipped.length === 1 ? 'y' : 'ies'} that are not a company: ${parsedList.skipped.map(s => JSON.stringify(s.input.slice(0, 40))).join(', ')}`);
+      send('progress', { stage: 'init', detail: `Skipped ${parsedList.skipped.length} non-competitor entr${parsedList.skipped.length === 1 ? 'y' : 'ies'} (prose, not a company)` });
     }
-    const fgUrls = fgList
-      .map(c => (typeof c === 'object' && c?.url) ? c.url : String(c).trim())
-      .filter(u => /^https?:\/\//.test(u) || /\.[a-z]{2,}/i.test(u))
-      .map(u => /^https?:\/\//.test(u) ? u : `https://${u}`);
-    const competitors = fgUrls.length ? fgUrls : (pd.discoveredCompetitors || []);
-
-    if (!competitors.length) {
+    if (!parsedList.items.length) {
       send('error', { error: 'No competitors discovered. Run Context Hub first to discover competitors.' });
       return res.end();
     }
 
-    send('progress', { stage: 'init', detail: `${competitors.length} competitors: ${competitors.join(', ')}` });
+    // A bare company name becomes its official website with ONE Sonar call, so
+    // the scan reads the company's own pages instead of `https://Autobound`.
+    // A name that does not resolve still gets analysed, from a cited brief.
+    const namesToResolve = parsedList.items.filter(i => i.kind === 'name').map(i => i.input);
+    if (namesToResolve.length) send('progress', { stage: 'resolve', detail: `Resolving ${namesToResolve.length} competitor names to their websites...` });
+    const resolved = await resolveCompetitorDomains(namesToResolve, { brandName: brand.brand_name, brandUrl: brand.brand_url, category: pd.marketCategory, log: console.log });
+    const competitors = parsedList.items.map((it, i) => ({
+      id: `C${i + 1}`,
+      input: it.input,
+      kind: it.kind,
+      url: it.kind === 'site' ? normalizeSite(it.input) : (resolved.get(it.input)?.url ?? null),
+      description: resolved.get(it.input)?.description ?? null,
+    }));
+    // the cache key of each competitor: its site's hostname, or its name
+    const competitorKeys = competitors.map(c => c.url ? cacheKey(c.url) : cacheKey(c.input));
+
+    send('progress', { stage: 'init', detail: `${competitors.length} competitors: ${competitors.map(c => c.input).join(', ')}` });
 
     // ── Cache check ──
     // Previously checked staleness via existing.rows[0].brain_version. That was the FIRST row
@@ -3615,15 +3626,11 @@ app.post('/api/strategy/competitive-intel/:brandProfileId', requireAuth, async (
       );
       if (existing.rows.length > 0) {
         const brandV = brand.version || 1;
-        const currentCompetitorSet = new Set(competitors.map(c => {
-          try { return new URL(c).hostname.replace(/^www\./, ''); } catch { return c; }
-        }));
+        const currentCompetitorSet = new Set(competitorKeys);
         const anyStale = existing.rows.some(r => (r.brain_version || 1) < brandV);
-        const anyOrphan = existing.rows.some(r => {
-          try { return !currentCompetitorSet.has(new URL(r.competitor_url).hostname.replace(/^www\./, '')); } catch { return true; }
-        });
+        const anyOrphan = existing.rows.some(r => !currentCompetitorSet.has(cacheKey(r.competitor_url)));
         const freshRows = existing.rows.filter(r => (r.brain_version || 1) >= brandV && (() => {
-          try { return currentCompetitorSet.has(new URL(r.competitor_url).hostname.replace(/^www\./, '')); } catch { return false; }
+          return currentCompetitorSet.has(cacheKey(r.competitor_url));
         })());
 
         if (!anyStale && !anyOrphan && freshRows.length === existing.rows.length) {
@@ -3646,7 +3653,7 @@ app.post('/api/strategy/competitive-intel/:brandProfileId', requireAuth, async (
         );
         const orphanPurge = await pool.query(
           `DELETE FROM competitive_intelligence WHERE brand_profile_id = $1 AND NOT (competitor_url = ANY($2::text[])) RETURNING id`,
-          [brandProfileId, Array.from(new Set([...competitors, ...competitors.map(c => { try { return 'https://' + new URL(c).hostname; } catch { return c; } })]))]
+          [brandProfileId, competitors.map(c => c.url ?? c.input)]
         );
         const purgedTotal = (stalePurge.rows.length || 0) + (orphanPurge.rows.length || 0);
         if (purgedTotal > 0) {
@@ -3658,75 +3665,33 @@ app.post('/api/strategy/competitive-intel/:brandProfileId', requireAuth, async (
       }
     }
 
-    // ── Scrape each competitor ──
-    const stripHtml = (html) => html
-      .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-      .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
-      .replace(/<nav[^>]*>[\s\S]*?<\/nav>/gi, '')
-      .replace(/<footer[^>]*>[\s\S]*?<\/footer>/gi, '')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/&[a-z]+;/gi, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-
+    // ── Read each competitor ──
+    // src/server/competitive-intel.js does the reading: the Jina-first reader
+    // the Context Hub already uses (home page, then up to three positioning
+    // subpages it discovers), then the bare request, then a cited research
+    // brief. A name that resolved to a site is read as that site; one that did
+    // not is analysed from its brief. 16,000 chars per competitor, not 5,000.
     const competitorData = [];
     for (let ci = 0; ci < competitors.length; ci++) {
-      const compUrl = competitors[ci];
-      const normalizedUrl = compUrl.startsWith('http') ? compUrl : `https://${compUrl}`;
-      send('progress', { stage: 'scrape', competitor: compUrl, index: ci + 1, total: competitors.length, detail: `Scraping ${compUrl}...` });
-
-      let scraped = '';
-      let compName = compUrl.replace(/https?:\/\/(www\.)?/, '').replace(/\/$/, '');
-      try {
-        // Homepage
-        const homeRes = await fetch(normalizedUrl, {
-          headers: { 'User-Agent': 'ForgeIntelligence/1.0 (Competitive Analysis)' },
-          signal: AbortSignal.timeout(12000)
-        }).catch(() => null);
-
-        let homeHtml = '';
-        if (homeRes?.ok) {
-          homeHtml = await homeRes.text();
-          // Extract title as competitor name
-          const titleMatch = homeHtml.match(/<title[^>]*>([^<]+)<\/title>/i);
-          if (titleMatch) compName = titleMatch[1].split(/[|–—-]/)[0].trim();
-          scraped += `HOMEPAGE:\n${stripHtml(homeHtml).slice(0, 4000)}\n\n`;
-        }
-
-        // Find positioning pages — product, solutions, about, pricing
-        const linkMatches = homeHtml.match(/href=["'](\/[^"'#?]+)["']/g) || [];
-        const positioningPaths = [...new Set(
-          linkMatches
-            .map(m => m.match(/href=["'](\/[^"'#?]+)["']/)?.[1])
-            .filter(Boolean)
-            .filter(p => /\/(product|solution|platform|why|about|pricing|enterprise|feature)/i.test(p))
-        )].slice(0, 5);
-
-        const fallbackPaths = positioningPaths.length >= 2 ? positioningPaths : [...positioningPaths, '/about', '/products', '/solutions'].slice(0, 4);
-
-        for (const path of fallbackPaths) {
-          try {
-            const pageUrl = new URL(path, normalizedUrl).href;
-            const pageRes = await fetch(pageUrl, {
-              headers: { 'User-Agent': 'ForgeIntelligence/1.0 (Competitive Analysis)' },
-              signal: AbortSignal.timeout(8000)
-            }).catch(() => null);
-            if (pageRes?.ok) {
-              const pageHtml = await pageRes.text();
-              const pageText = stripHtml(pageHtml).slice(0, 3000);
-              if (pageText.length > 100) {
-                scraped += `PAGE (${path}):\n${pageText}\n\n`;
-              }
-            }
-          } catch { /* skip */ }
-        }
-
-        send('detail', { stage: 'scrape', competitor: compUrl, detail: `Scraped ${scraped.length} chars from ${compName}` });
-      } catch(e) {
-        send('detail', { stage: 'scrape', competitor: compUrl, detail: `Scrape failed: ${e.message} — will use Sonar context only` });
-      }
-
-      competitorData.push({ url: compUrl, name: compName, scraped, scrapedLength: scraped.length });
+      const comp = competitors[ci];
+      send('progress', { stage: 'scrape', competitor: comp.input, index: ci + 1, total: competitors.length, detail: `Reading ${comp.input}${comp.url ? ` (${comp.url})` : ''}...` });
+      let homeMarkdown = null;
+      const gathered = await gatherCompetitorContent(comp, {
+        brandName: brand.brand_name, category: pd.marketCategory,
+        onPage: (c, u, markdown) => {
+          if (u === comp.url) homeMarkdown = markdown;
+          send('detail', { stage: 'scrape', competitor: comp.input, detail: `${u}: ${markdown.length} chars` });
+        },
+      });
+      const hostName = (() => { try { return new URL(comp.url).hostname.replace(/^www\./, ''); } catch { return comp.input; } })();
+      const compName = comp.kind === 'name' ? comp.input : nameFromMarkdown(homeMarkdown, hostName);
+      const detail = gathered.source === 'research'
+        ? `No page could be read for ${compName}; using a cited research brief`
+        : gathered.source === 'none'
+          ? `Nothing could be read for ${compName}`
+          : `Read ${gathered.chars} chars from ${gathered.pages} page${gathered.pages === 1 ? '' : 's'} of ${compName} (${gathered.source})`;
+      send('detail', { stage: 'scrape', competitor: comp.input, detail });
+      competitorData.push({ id: comp.id, input: comp.input, name: compName, url: comp.url, text: gathered.text, scrapedLength: gathered.chars, pages: gathered.pages, source: gathered.source });
     }
 
     // ── Tool 1: Positioning Vulnerability Analysis ──
@@ -3738,8 +3703,10 @@ app.post('/api/strategy/competitive-intel/:brandProfileId', requireAuth, async (
 BRAND BEING ANALYZED FOR: ${brand.brand_name} (${brand.brand_url})
 BRAND CONTEXT: ${JSON.stringify({ marketCategory: pd.marketCategory, competitiveGaps: (pd.competitiveGaps || []).slice(0, 3) }).slice(0, 800)}
 
-COMPETITORS AND THEIR SCRAPED PUBLIC CONTENT:
-${competitorData.map(c => `--- ${c.name} (${c.url}) ---\n${c.scraped.slice(0, 5000)}`).join('\n\n')}
+COMPETITORS AND THEIR PUBLIC CONTENT:
+${renderCompetitorBlocks(competitorData)}
+
+Each competitor above is labelled with an id in square brackets ([C1], [C2], ...): echo that id exactly in your answer. A block marked "source: research" is a cited brief written from web search, not the site itself: treat it as the competitor's public positioning and write "per research brief" in the evidence field.
 
 TASK: Analyze each competitor's public positioning. For each, identify:
 1. OVEREXPOSED CLAIMS: Positioning anchors repeated so heavily they become targets (vendor lock-in objections, pricing backlash, etc.)
@@ -3756,7 +3723,8 @@ Respond with ONLY valid JSON — no markdown, no code fences:
 {
   "competitors": [
     {
-      "url": "string",
+      "id": "the id in square brackets, exactly as given (e.g. C1)",
+      "url": "the competitor's website if known, else null",
       "name": "string",
       "vulnerabilities": [
         {
@@ -3773,7 +3741,7 @@ Respond with ONLY valid JSON — no markdown, no code fences:
 
     const pvaRes = await anthropic.messages.create({
       model: 'claude-sonnet-4-6',
-      max_tokens: 6000,
+      max_tokens: 8000,
       system: 'You are a JSON API. Respond with valid JSON only — no markdown, no explanation, no code fences.',
       messages: [{ role: 'user', content: pvaPrompt + STRATEGY_NO_EM_DASH }]
     });
@@ -3807,8 +3775,10 @@ Respond with ONLY valid JSON — no markdown, no code fences:
 BRAND BEING ANALYZED FOR: ${brand.brand_name} (${brand.brand_url})
 BRAND POSITIONING: ${JSON.stringify({ marketCategory: pd.marketCategory, voiceProfile: pd.voiceProfile }).slice(0, 600)}
 
-COMPETITORS AND THEIR SCRAPED PUBLIC CONTENT:
-${competitorData.map(c => `--- ${c.name} (${c.url}) ---\n${c.scraped.slice(0, 5000)}`).join('\n\n')}
+COMPETITORS AND THEIR PUBLIC CONTENT:
+${renderCompetitorBlocks(competitorData)}
+
+Each competitor above is labelled with an id in square brackets ([C1], [C2], ...): echo that id exactly in your answer. A block marked "source: research" is a cited brief written from web search, not the site itself: treat its phrases as the competitor's public messaging and write "per research brief" in the context field.
 
 TASK: For each competitor, extract the EXACT LANGUAGE they use in their public messaging and surface differentiation opportunities for ${brand.brand_name}.
 
@@ -3828,7 +3798,8 @@ Respond with ONLY valid JSON — no markdown, no code fences:
 {
   "competitors": [
     {
-      "url": "string",
+      "id": "the id in square brackets, exactly as given (e.g. C1)",
+      "url": "the competitor's website if known, else null",
       "name": "string",
       "faultLines": [
         {
@@ -3845,7 +3816,7 @@ Respond with ONLY valid JSON — no markdown, no code fences:
 
     const flRes = await anthropic.messages.create({
       model: 'claude-sonnet-4-6',
-      max_tokens: 6000,
+      max_tokens: 8000,
       system: 'You are a JSON API. Respond with valid JSON only — no markdown, no explanation, no code fences.',
       messages: [{ role: 'user', content: faultLinesPrompt + STRATEGY_NO_EM_DASH }]
     });
@@ -3865,31 +3836,49 @@ Respond with ONLY valid JSON — no markdown, no code fences:
     // ── Persist per competitor ──
     send('progress', { stage: 'persist', detail: 'Saving competitive intelligence...' });
 
-    for (const comp of competitorData) {
-      const pvaForComp = (pvaData.competitors || []).find(c => c.url === comp.url) || { vulnerabilities: [] };
-      const flForComp = (faultLinesData.competitors || []).find(c => c.url === comp.url) || { faultLines: [] };
+    // Each parsed answer is attached to its competitor by the id the prompt
+    // gave it (src/server/competitive-intel.js), then by site, then by name.
+    // The old `c.url === comp.url` dropped every finding when the model wrote
+    // the domain for a competitor given by name: 14 vulnerabilities parsed,
+    // 0 saved (OfferPlan, 2026-11-30). Saved counts are what the user sees.
+    const pvaFor = (comp) => (findParsedCompetitor(pvaData.competitors, comp) || {}).vulnerabilities || [];
+    const flFor = (comp) => (findParsedCompetitor(faultLinesData.competitors, comp) || {}).faultLines || [];
+    const savedPvaCount = competitorData.reduce((sum, comp) => sum + pvaFor(comp).length, 0);
+    const savedFlCount = competitorData.reduce((sum, comp) => sum + flFor(comp).length, 0);
+    const unmatchedPva = (pvaData.competitors || []).filter((c) => !competitorData.some((comp) => matchParsedCompetitor(c, comp))).length;
+    const unmatchedFl = (faultLinesData.competitors || []).filter((c) => !competitorData.some((comp) => matchParsedCompetitor(c, comp))).length;
+    if (unmatchedPva || unmatchedFl) {
+      console.warn(`[STRATEGY] Dropped findings that matched no competitor — pva blocks unmatched=${unmatchedPva} (parsed ${pvaCount}, saved ${savedPvaCount}), fault-line blocks unmatched=${unmatchedFl} (parsed ${flCount}, saved ${savedFlCount})`);
+    }
 
+    for (const comp of competitorData) {
       await pool.query(
         `INSERT INTO competitive_intelligence (brand_profile_id, competitor_url, competitor_name, pva_data, fault_lines_data, scraped_content_length, brain_version, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
          ON CONFLICT (brand_profile_id, competitor_url)
          DO UPDATE SET competitor_name = $3, pva_data = $4, fault_lines_data = $5, scraped_content_length = $6,
                        brain_version = $7, version = competitive_intelligence.version + 1, updated_at = NOW()`,
-        [brandProfileId, comp.url, comp.name, JSON.stringify(pvaForComp.vulnerabilities || []),
-         JSON.stringify(flForComp.faultLines || []), comp.scrapedLength, brand.version || 1]
+        [brandProfileId, comp.url ?? comp.input, comp.name, JSON.stringify(pvaFor(comp)),
+         JSON.stringify(flFor(comp)), comp.scrapedLength, brand.version || 1]
       );
     }
+    // rows from earlier runs keyed by a bare name, or by another form of the same site
+    await pool.query(
+      'DELETE FROM competitive_intelligence WHERE brand_profile_id = $1 AND NOT (competitor_url = ANY($2::text[]))',
+      [brandProfileId, competitorData.map(comp => comp.url ?? comp.input)]
+    );
 
     // Build result
     const result = competitorData.map(comp => ({
-      url: comp.url,
+      url: comp.url ?? comp.input,
       name: comp.name,
       scrapedLength: comp.scrapedLength,
-      pva: ((pvaData.competitors || []).find(c => c.url === comp.url) || {}).vulnerabilities || [],
-      faultLines: ((faultLinesData.competitors || []).find(c => c.url === comp.url) || {}).faultLines || []
+      source: comp.source,
+      pva: pvaFor(comp),
+      faultLines: flFor(comp)
     }));
 
-    console.log(`[STRATEGY] Complete — ${result.length} competitors, ${pvaCount} vulnerabilities, ${flCount} fault lines`);
+    console.log(`[STRATEGY] Complete — ${result.length} competitors, ${savedPvaCount} vulnerabilities saved (${pvaCount} parsed), ${savedFlCount} fault lines saved (${flCount} parsed)`);
     send('result', { success: true, cached: false, competitors: result });
     res.end();
 
