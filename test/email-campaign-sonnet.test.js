@@ -75,14 +75,17 @@ beforeEach(() => {
 afterEach(() => { globalThis.fetch = realFetch; });
 
 describe('email campaign generate — Sonnet 5.5 swap', () => {
-  it('generates via streamTextWithFallback on claude-sonnet-5-5, thinking disabled, 8000 text budget', async () => {
+  it('generates via streamTextWithFallback on claude-sonnet-5-5, thinking between_tools, 8000 text budget', async () => {
     const res = await dispatchGenerate();
     expect(res.ended).toBe(true);
     expect(streamTextWithFallback).toHaveBeenCalledTimes(1);
     const args = streamTextWithFallback.mock.calls[0][0];
     expect(args.models).toEqual(['claude-sonnet-5-5']);
     expect(args.max_tokens).toBe(8000);
-    expect(args.thinking).toEqual({ type: 'disabled' });
+    // Sonnet 5.5 REJECTS {type:'disabled'} with a 400 (prod 2026-12-05,
+    // req_011ChiL1Nm89VUAKWAU5skXL): its thinking-off contract is
+    // {type:'between_tools'} — the model does not think before responding.
+    expect(args.thinking).toEqual({ type: 'between_tools' });
     expect(args.system).toContain('Email Campaign Generator');
     expect(args.messages[0].content).toContain('CAMPAIGN BRIEF');
   });

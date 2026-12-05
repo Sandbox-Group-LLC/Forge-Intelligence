@@ -310,13 +310,15 @@ Generate exactly ${numEmails} emails. Return ONLY valid JSON matching the output
 
     // ── Sonnet 5.5 for email — swapped off Mistral 2026-12-05 (Brian) ──
     // Claude lane: bounded retry on transient failures + thinking-safe text
-    // collection. Thinking pinned OFF: 5.5 thinks by default and thinking
-    // counts against max_tokens (Haiku 5.5 PR #651, SYSOI #979) — the full
-    // 8000 budget goes to the JSON payload, the same effective cap Mistral had.
+    // collection. Thinking off via {type:'between_tools'} — Sonnet 5.5's own
+    // contract: it REJECTS {type:'disabled'} with a 400 (prod 2026-12-05,
+    // req_011ChiL1Nm89VUAKWAU5skXL). The model does not think before
+    // responding; between-tool updates would ride thinking blocks, and this
+    // call has no tools — so the full 8000 budget goes to the JSON payload.
     const emailGen = await streamTextWithFallback({
       models: ['claude-sonnet-5-5'],
       max_tokens: 8000,
-      thinking: { type: 'disabled' },
+      thinking: { type: 'between_tools' },
       system: systemPrompt,
       messages: [{ role: 'user', content: userPrompt }],
       log: (m) => console.log(m),

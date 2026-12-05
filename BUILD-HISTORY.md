@@ -4,6 +4,18 @@ Long-form retrospective archive (renamed from `PLAN.md`). Dated session logs, de
 
 ---
 
+## 2026-12-05 (fix) — Sonnet 5.5 thinking contract: `between_tools`, not `disabled` (draft PR)
+
+First live generate after the #692 swap (merged 62f2bd1, promoted to main d846e1d) returned an Anthropic 400, quoted verbatim by the API: *"To turn thinking off on this model, send \"thinking\": {\"type\": \"between_tools\"} instead of {\"type\": \"disabled\"}. The model does not think before responding. The short updates it writes between tool calls come back as thinking blocks."* (request_id req_011ChiL1Nm89VUAKWAU5skXL).
+
+**Root cause:** the thinking config is model-specific. I carried `{type:'disabled'}` over from the repo's Haiku 5.5 pattern (PR #651) without checking Sonnet 5.5's contract. Haiku accepts `disabled`; Sonnet 5.5 rejects it and names its own off-switch. The swap's behavioral tests mocked the Claude lane, so the config value was asserted but never validated against the real API — the seam test proved wiring, not the provider contract. Honest limit, now paid for.
+
+**Fix (one value):** email route sends `thinking: { type: 'between_tools' }`; comment records the 400 + request id; `streamTextWithFallback` JSDoc now warns the contract is model-specific. The repo's other three `disabled` sites (publishing-publish ×2, content.js topic check) are all haiku-5-5 and stay untouched. No tools on this call → no between-tool thinking blocks can appear → the full 8000 budget goes to text, as intended.
+
+**Tests:** route assertion updated to `between_tools` FIRST (red: 1 failed / 3 passed), then the one-value fix (green). Full suite **531 passed / 43 files**, lint + typecheck exit 0, node --check clean, route snapshot unchanged. Branch `agent/forge-intelligence-sonnet-thinking` from 62f2bd1. Rollback = revert the merge.
+
+---
+
 ## 2026-12-05 (latest) — Email generator: Sonnet 5.5 replaces Mistral Large, Mistral lane retired (draft PR; #691 superseded)
 
 Brian's ruling after the 520 incident: *"Oh yeah that was a long time ago and sonnet is a different animal now. Let's throw up sonnet 5.5 on that."* Branch `agent/forge-intelligence-email-sonnet` from `origin/development` d245e7c.
