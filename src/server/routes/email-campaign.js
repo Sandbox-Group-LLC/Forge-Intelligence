@@ -13,7 +13,7 @@ import { safeParseLLM } from '../llm-json.js';
 // ESM has no __dirname; resolve the repo root (this file lives at src/server/routes/).
 const REPO_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 import { stripScaffoldingArtifacts } from '../text.js';
-import { dateContext, mistralText } from '../llm.js';
+import { dateContext, mistralText, fetchMistralChat } from '../llm.js';
 import { activeStreams } from '../streams.js';
 
 const router = express.Router();
@@ -309,20 +309,18 @@ Generate exactly ${numEmails} emails. Return ONLY valid JSON matching the output
     send('status', { message: 'Brain loaded. Generating sequence...' });
 
     // ── Mistral Large for email — optimized for lead-gen focused writing ──
-    const mistralEmailRes = await fetch('https://api.mistral.ai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${process.env.MISTRAL_API_KEY}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
+    // Bounded retry on transient edge/origin failures (the 2026-12-05 520)
+    // lives in fetchMistralChat; a 4xx still fails fast with the API's message.
+    const mistralEmailRes = await fetchMistralChat({
+      body: {
         model: 'mistral-large-latest',
         max_tokens: 8000,
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt }
         ]
-      })
+      },
+      log: (m) => console.log(m),
     });
     if (!mistralEmailRes.ok) {
       const errBody = await mistralEmailRes.text();

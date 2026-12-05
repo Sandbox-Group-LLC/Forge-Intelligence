@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { claudeText, mistralText, streamOpenAIChat } from '../src/server/llm.js';
+import { claudeText, mistralText, fetchMistralChat, streamOpenAIChat } from '../src/server/llm.js';
 
 // Build a fake SSE response body from raw strings, optionally splitting each
 // into sub-chunks so lines straddle chunk boundaries (the buffering trap).
@@ -170,5 +170,83 @@ describe('claudeText', () => {
     const oldRead = message.content?.[0]?.text || '{}';
     expect(oldRead).toBe('{}');
     expect(claudeText(message)).toContain('"overallScore":80');
+  });
+});
+
+// Prod 2026-12-05 08:56 UTC: a single Cloudflare 520 (HTML error page from
+// Mistral's edge, status page green) killed an email-campaign generation.
+// The Claude lane retries transient failures; the Mistral lane must too.
+describe('fetchMistralChat', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    delete process.env.MISTRAL_API_KEY;
+  });
+
+  const res520 = () => ({ ok: false, status: 520, text: async () => '<!DOCTYPE html><html>edge error</html>' });
+  const resOk = (data) => ({ ok: true, status: 200, json: async () => data });
+  const payload = { choices: [{ message: { content: '{"emails":[]}' } }] };
+
+  it('retries a Cloudflare 520 and returns the recovered response', async () => {
+    process.env.MISTRAL_API_KEY = 'test-key';
+    let calls = 0;
+    globalThis.fetch = vi.fn(async () => (++calls === 1 ? res520() : resOk(payload)));
+    const res = await fetchMistralChat({ body: { model: 'mistral-large-latest', max_tokens: 8000 } });
+    expect(res.ok).toBe(true);
+    expect(await res.json()).toEqual(payload);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    // Request shape preserved: endpoint, bearer auth, JSON body passthrough.
+    const [url, init] = globalThis.fetch.mock.calls[0];
+    expect(url).toBe('https://api.mistral.ai/v1/chat/completions');
+    expect(init.headers.Authorization).toBe('Bearer test-key');
+    expect(JSON.parse(init.body)).toEqual({ model: 'mistral-large-latest', max_tokens: 8000 });
+  });
+
+  it('returns the last 520 after exhausting attempts (caller throws the honest API error)', async () => {
+    process.env.MISTRAL_API_KEY = 'test-key';
+    globalThis.fetch = vi.fn(async () => res520());
+    const res = await fetchMistralChat({ body: {}, maxAttempts: 2 });
+    expect(res.status).toBe(520);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a 400 — our bug, fail fast', async () => {
+    process.env.MISTRAL_API_KEY = 'test-key';
+    globalThis.fetch = vi.fn(async () => ({ ok: false, status: 400, text: async () => '{"detail":"bad request"}' }));
+    const res = await fetchMistralChat({ body: {} });
+    expect(res.status).toBe(400);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a 429 rate limit', async () => {
+    process.env.MISTRAL_API_KEY = 'test-key';
+    let calls = 0;
+    globalThis.fetch = vi.fn(async () => (++calls === 1 ? { ok: false, status: 429 } : resOk(payload)));
+    const res = await fetchMistralChat({ body: {}, maxAttempts: 2 });
+    expect(res.ok).toBe(true);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries a network drop then recovers', async () => {
+    process.env.MISTRAL_API_KEY = 'test-key';
+    let calls = 0;
+    globalThis.fetch = vi.fn(async () => {
+      if (++calls === 1) throw new TypeError('fetch failed');
+      return resOk(payload);
+    });
+    const res = await fetchMistralChat({ body: {}, maxAttempts: 2 });
+    expect(res.ok).toBe(true);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('throws the network error when every attempt fails', async () => {
+    process.env.MISTRAL_API_KEY = 'test-key';
+    globalThis.fetch = vi.fn(async () => { throw new TypeError('fetch failed'); });
+    await expect(fetchMistralChat({ body: {}, maxAttempts: 2 })).rejects.toThrow('fetch failed');
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails honestly when MISTRAL_API_KEY is missing', async () => {
+    await expect(fetchMistralChat({ body: {} })).rejects.toThrow('MISTRAL_API_KEY not configured');
   });
 });

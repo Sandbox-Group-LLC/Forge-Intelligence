@@ -197,3 +197,39 @@ export async function streamOpenAIChat({
   }
   return { text, refusal, finishReason, usage, model };
 }
+
+// ── Mistral lane ─────────────────────────────────────────────────────────────
+// Non-streaming chat completion with bounded retry on transient failures.
+// Prod 2026-12-05: a single Cloudflare 520 (HTML error page from Mistral's
+// edge, status page green) killed an email-campaign generation. The Claude
+// lane already retries this class (isTransientLLMError above); the Mistral
+// lane did not. Transient = 429, 5xx (incl. 520/524 edge errors), network
+// drops and timeouts; any other 4xx is our bug and fails fast. Returns the
+// final Response so the caller keeps its own ok/error handling. The timeout
+// only catches true hangs — a slow 8000-token generation gets 5 minutes.
+export async function fetchMistralChat({ body, maxAttempts = 3, timeoutMs = 300000, log = () => {} }) {
+  if (!process.env.MISTRAL_API_KEY) throw new Error('MISTRAL_API_KEY not configured');
+  let lastErr;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetch('https://api.mistral.ai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${process.env.MISTRAL_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const transient = res.status === 429 || res.status >= 500;
+      if (!transient || attempt === maxAttempts) return res;
+      log(`[MISTRAL] ${res.status} transient; retry ${attempt}/${maxAttempts - 1}`);
+    } catch (err) {
+      lastErr = err;
+      if (attempt === maxAttempts) throw err;
+      log(`[MISTRAL] ${err?.name || 'network'}: ${err?.message}; retry ${attempt}/${maxAttempts - 1}`);
+    }
+    await sleep(400 * 2 ** (attempt - 1)); // 400ms, 800ms, … — same backoff as the Claude lane
+  }
+  throw lastErr; // loop always returns or throws above; honest exhaustiveness
+}
