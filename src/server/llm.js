@@ -52,9 +52,11 @@ function isTransientLLMError(err) {
  * Stream a Claude completion across an ordered model list with bounded retry.
  *
  * @param {string[]} models   Tried in order (e.g. ARTICLE_WRITER_MODELS).
- * @param {object} [thinking] Optional Anthropic thinking config, e.g.
- *                            { type: 'disabled' } — 5.5-generation models think
- *                            by default and thinking counts against max_tokens.
+ * @param {object} [thinking] Optional Anthropic thinking config. The contract
+ *                            is MODEL-SPECIFIC: haiku-5-5 accepts
+ *                            { type: 'disabled' }, sonnet-5-5 rejects it with
+ *                            a 400 and requires { type: 'between_tools' }.
+ *                            Check the target model's contract before pinning.
  * @param {function} onText   Called with each streamed text delta.
  * @returns {Promise<{text:string, model:string}>} full text + the model that produced it.
  *
