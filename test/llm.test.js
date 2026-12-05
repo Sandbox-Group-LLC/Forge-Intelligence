@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { claudeText, streamOpenAIChat } from '../src/server/llm.js';
+import { claudeText, mistralText, streamOpenAIChat } from '../src/server/llm.js';
 
 // Build a fake SSE response body from raw strings, optionally splitting each
 // into sub-chunks so lines straddle chunk boundaries (the buffering trap).
@@ -99,6 +99,47 @@ describe('streamOpenAIChat', () => {
       model: 'gpt-6.1-terra', max_completion_tokens: 100,
       messages: [{ role: 'user', content: 'hi' }],
     })).rejects.toThrow('OPENAI_API_KEY not configured');
+  });
+});
+
+describe('mistralText', () => {
+  it('returns plain-string content unchanged', () => {
+    expect(mistralText({ content: '{"emails":[]}' })).toBe('{"emails":[]}');
+  });
+
+  it('joins text chunks and skips thinking/reference chunks', () => {
+    const message = {
+      content: [
+        { type: 'thinking', thinking: [{ type: 'text', text: 'plan the sequence' }] },
+        { type: 'text', text: '{"emails":[' },
+        { type: 'reference', references: [{ url: 'https://example.com' }] },
+        { type: 'text', text: ']}' },
+      ],
+    };
+    expect(mistralText(message)).toBe('{"emails":[\n]}');
+  });
+
+  // Exact prod symptom (2026-12-05, forge-prod logs): the email-campaign
+  // generate route read `choices[0].message.content || ''` and called
+  // `.match()` on it. Mistral documents content as string OR a list of
+  // chunks; when the list arrives, the old read throws this TypeError.
+  it('old prod read throws "raw.match is not a function" on chunk-list content', () => {
+    const data = {
+      choices: [{ message: { content: [
+        { type: 'thinking', thinking: [{ type: 'text', text: 'plan' }] },
+        { type: 'text', text: '{"emails":[]}' },
+      ] } }],
+    };
+    const raw = data.choices?.[0]?.message?.content || '';
+    expect(() => raw.match(/\{[\s\S]*\}/)).toThrow('raw.match is not a function');
+    expect(mistralText(data.choices[0].message)).toBe('{"emails":[]}');
+  });
+
+  it('returns empty string when there is no text content', () => {
+    expect(mistralText({ content: [{ type: 'thinking', thinking: [] }] })).toBe('');
+    expect(mistralText({})).toBe('');
+    expect(mistralText(undefined)).toBe('');
+    expect(mistralText({ content: 42 })).toBe('');
   });
 });
 

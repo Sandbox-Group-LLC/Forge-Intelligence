@@ -16,6 +16,21 @@ export function claudeText(message) {
     .join('\n');
 }
 
+// Mistral chat completions return message.content as a plain string OR a list
+// of chunks (text / thinking / reference) — reasoning-era models interleave
+// them. The email-campaign generator called `.match()` on the raw value and
+// died with "raw.match is not a function" when the list arrived (prod
+// 2026-12-05). Collect the text chunks; always hand back a string.
+export function mistralText(message) {
+  const content = message?.content;
+  if (typeof content === 'string') return content;
+  const blocks = Array.isArray(content) ? content : [];
+  return blocks
+    .filter((b) => b?.type === 'text' && typeof b.text === 'string')
+    .map((b) => b.text)
+    .join('\n');
+}
+
 export function dateContext() {
   const now = new Date();
   const formatted = now.toLocaleDateString('en-US', {
