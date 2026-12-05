@@ -4,6 +4,22 @@ Long-form retrospective archive (renamed from `PLAN.md`). Dated session logs, de
 
 ---
 
+## 2026-12-05 (later) — Mistral lane: bounded retry after a Cloudflare 520 killed a generate (draft PR)
+
+Follow-up to the raw.match fix (#689, merged d245e7c, promoted to main bd1aa49 — deploy finished 08:51:47Z, verified via Coolify deployments list). Brian retried the campaign at 08:56:44Z on the NEW code and got `Mistral API 520: <!DOCTYPE html>…` — the honest error path doing its job while Mistral's Cloudflare edge returned an HTML error page.
+
+**Diagnosis:** 520 = Cloudflare "origin returned an unknown error" — a transient Mistral-side hiccup, not our request parsing. Evidence: status.mistral.ai all operational with no Dec 5 incident (Completion API 99.81% uptime, historical blips are all model-specific); unauthenticated `GET api.mistral.ai/v1/models` from this seat returned a clean JSON 401 in 0.22s (edge healthy for light requests); exactly ONE 520 in prod logs, no repeat. The generation request is heavy (non-streaming, max_tokens 8000, long brand-brain prompt) — the class of request most exposed to origin/edge timeouts.
+
+**The gap:** the Claude lane in `src/server/llm.js` has bounded retry for exactly this class (`isTransientLLMError`: 429/5xx/overload/network, "safe to retry or fall back"); the Mistral lane was a bare `fetch` with zero retries. One burp = dead campaign + a scared founder.
+
+**The fix:** `fetchMistralChat({ body, maxAttempts = 3, timeoutMs = 300000, log })` in llm.js — POSTs the chat completion, retries 429/5xx (incl. 520/524) and network drops/timeouts with 400ms·2^(n−1) backoff (same cadence as the Claude lane), fails fast on any other 4xx, returns the final Response so the route keeps its own `!ok → Mistral API <status>: <body slice>` handling. 5-minute AbortSignal timeout catches true hangs without clipping a slow 8000-token generation. The email-campaign route swaps its inline fetch for the helper (request body unchanged) and logs retries to prod logs (`[MISTRAL] 520 transient; retry 1/2`).
+
+**Tests (red first):** 7 new in `test/llm.test.js` (`fetchMistralChat` describe, mocked global fetch per the streamOpenAIChat pattern): 520-then-200 recovers (+ endpoint/auth/body shape asserted); exhausted attempts return the last 520; 400 returns immediately with ONE call; 429 retries; network drop recovers; persistent network error throws after maxAttempts; missing MISTRAL_API_KEY fails honestly. Red: 7 failed / 12 passed. Green: 19/19. Full suite **536 passed / 42 files**, lint exit 0, typecheck exit 0, node --check clean, route snapshot unchanged.
+
+**Limits / next:** live Mistral probe still blocked from this seat (Coolify env masked, no op session). A browser-driven retry of Brian's existing campaign row needs his product login (vault empty, 1Password locked — unlock requested). After merge + promote, a 520 mid-generate self-heals silently; persistent failure still surfaces the honest API error. Rollback = revert the merge.
+
+---
+
 ## 2026-12-05 — Email campaign generate: "raw.match is not a function" — Mistral chunk-list content normalized (draft PR)
 
 Brian tried to create an email campaign on prod and got `raw.match is not a function` in the UI. Branch `agent/forge-intelligence-email-raw-match` cut from `origin/development` d901995; fix + tests commit, then this docs commit.
