@@ -49,7 +49,7 @@
 | 3 | Authenticity Enricher | ✅ LIVE | Perplexity Sonar (SME signals) + Claude Sonnet 4.6 (EEAT/injection/assembly) — SSE progress, enriched brief selector |
 | 4 | Content Generator | ✅ LIVE | Claude Sonnet 4.6 — requires enriched brief, published briefs filtered |
 | 4.5 | Campaign Generator | ✅ LIVE | Claude Sonnet 4.6 |
-| 4.6 | Email Campaign Generator | ✅ LIVE | Mistral Large — inline edit + per-flag actions (resolve/cite/dismiss) + brain feedback loop on false-positive dismissals + render-side sanitization for P.S./CTA/proof-token leakage |
+| 4.6 | Email Campaign Generator | ✅ LIVE | Claude Sonnet 5.5 (thinking off) — inline edit + per-flag actions (resolve/cite/dismiss) + brain feedback loop on false-positive dismissals + render-side sanitization for P.S./CTA/proof-token leakage |
 | 4.8 | Quick Copy | ✅ LIVE (dev) | Claude Sonnet 4.6 — brand-voiced one-offs (replies/DMs/posts); variant picker; optional inline claim check; mark-as-used → weak brain_patterns; handoffs to Email/Social. See `docs/QUICK-COPY.md`. |
 | 5 | Compliance Gate | ✅ LIVE | Claude Sonnet 4.6 |
 | 6 | Publishing & Distribution | ✅ LIVE | Queue + multi-channel: LinkedIn (Zernio), X (OAuth2 — x.com migrated 2026-05-23), Facebook (Zernio + Pipedream), Reddit (Zernio), Medium, Ghost, WordPress, Webflow, **My Website (new — self-hosted webhook publisher, see `/docs/my-website`)** |
@@ -62,7 +62,7 @@
 - **Claude Sonnet 4.6** — GEO, Enricher, Content Gen, Compliance (strategic depth + voice fidelity)
 - **Claude Haiku 4.5** — Brain pattern matching, topic preflight, image prompts (speed over depth)
 - **Perplexity Sonar** — Live web research: competitor discovery, SME signals, citation tracking
-- **Mistral Large** — Email campaigns (lead-gen focused, conversational, fast)
+- **Claude Sonnet 5.5** — Email campaigns (swapped off Mistral Large 2026-12-05: thinking pinned off so the full 8000-token budget goes to text; inherits the Claude lane's bounded retry)
 - **Flux Schnell (fal.ai)** — Hero image generation (brand-voice-aware prompts, sub-2s render)
 
 ### Auth Architecture

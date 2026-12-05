@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { claudeText, mistralText, streamOpenAIChat } from '../src/server/llm.js';
+import { claudeText, streamOpenAIChat, streamTextWithFallback } from '../src/server/llm.js';
 
 // Build a fake SSE response body from raw strings, optionally splitting each
 // into sub-chunks so lines straddle chunk boundaries (the buffering trap).
@@ -102,44 +102,36 @@ describe('streamOpenAIChat', () => {
   });
 });
 
-describe('mistralText', () => {
-  it('returns plain-string content unchanged', () => {
-    expect(mistralText({ content: '{"emails":[]}' })).toBe('{"emails":[]}');
+// Sonnet 5.5 thinks by default and thinking counts against max_tokens
+// (SYSOI PR #979, our Haiku 5.5 PR #651). Callers that need the full budget
+// for text must be able to pin thinking off through the shared stream helper.
+describe('streamTextWithFallback — thinking passthrough', () => {
+  const fakeClient = (streamSpy) => ({ messages: { stream: streamSpy } });
+  const chunks = [
+    { type: 'content_block_delta', delta: { type: 'text_delta', text: '{"ok":true}' } },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 5 } },
+  ];
+  const fakeStream = () => (async function* () { for (const c of chunks) yield c; })();
+
+  it('passes thinking to messages.stream when provided', async () => {
+    const stream = vi.fn(async () => fakeStream());
+    const out = await streamTextWithFallback({
+      models: ['claude-sonnet-5-5'], max_tokens: 8000, thinking: { type: 'disabled' },
+      system: 's', messages: [{ role: 'user', content: 'u' }], client: fakeClient(stream),
+    });
+    expect(out.text).toBe('{"ok":true}');
+    expect(stream.mock.calls[0][0]).toMatchObject({
+      model: 'claude-sonnet-5-5', max_tokens: 8000, thinking: { type: 'disabled' },
+    });
   });
 
-  it('joins text chunks and skips thinking/reference chunks', () => {
-    const message = {
-      content: [
-        { type: 'thinking', thinking: [{ type: 'text', text: 'plan the sequence' }] },
-        { type: 'text', text: '{"emails":[' },
-        { type: 'reference', references: [{ url: 'https://example.com' }] },
-        { type: 'text', text: ']}' },
-      ],
-    };
-    expect(mistralText(message)).toBe('{"emails":[\n]}');
-  });
-
-  // Exact prod symptom (2026-12-05, forge-prod logs): the email-campaign
-  // generate route read `choices[0].message.content || ''` and called
-  // `.match()` on it. Mistral documents content as string OR a list of
-  // chunks; when the list arrives, the old read throws this TypeError.
-  it('old prod read throws "raw.match is not a function" on chunk-list content', () => {
-    const data = {
-      choices: [{ message: { content: [
-        { type: 'thinking', thinking: [{ type: 'text', text: 'plan' }] },
-        { type: 'text', text: '{"emails":[]}' },
-      ] } }],
-    };
-    const raw = data.choices?.[0]?.message?.content || '';
-    expect(() => raw.match(/\{[\s\S]*\}/)).toThrow('raw.match is not a function');
-    expect(mistralText(data.choices[0].message)).toBe('{"emails":[]}');
-  });
-
-  it('returns empty string when there is no text content', () => {
-    expect(mistralText({ content: [{ type: 'thinking', thinking: [] }] })).toBe('');
-    expect(mistralText({})).toBe('');
-    expect(mistralText(undefined)).toBe('');
-    expect(mistralText({ content: 42 })).toBe('');
+  it('omits thinking when not provided (existing callers unchanged)', async () => {
+    const stream = vi.fn(async () => fakeStream());
+    await streamTextWithFallback({
+      models: ['claude-sonnet-5'], max_tokens: 4096,
+      system: 's', messages: [{ role: 'user', content: 'u' }], client: fakeClient(stream),
+    });
+    expect(stream.mock.calls[0][0].thinking).toBeUndefined();
   });
 });
 
