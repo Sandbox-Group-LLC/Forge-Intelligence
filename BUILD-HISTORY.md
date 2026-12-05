@@ -4,6 +4,24 @@ Long-form retrospective archive (renamed from `PLAN.md`). Dated session logs, de
 
 ---
 
+## 2026-12-05 — Email campaign generate: "raw.match is not a function" — Mistral chunk-list content normalized (draft PR)
+
+Brian tried to create an email campaign on prod and got `raw.match is not a function` in the UI. Branch `agent/forge-intelligence-email-raw-match` cut from `origin/development` d901995; fix + tests commit, then this docs commit.
+
+**Evidence chain (no guessing):**
+1. Prod logs via Coolify (`forge-prod` tdi39hrkul6ypwhzzuwjvujo): `[EMAIL CAMPAIGN] Generate error: raw.match is not a function` at 2026-12-05T08:37:15Z and 08:38:45Z — Brian's two attempts. The generate route's catch sends `err.message` verbatim over SSE; `EmailCampaignPage.tsx`'s `error` listener displays it raw.
+2. The only `raw.match` in that flow is `src/server/routes/email-campaign.js:333`: `const raw = mistralEmailData.choices?.[0]?.message?.content || '';` then `raw.match(/\{[\s\S]*\}/)`. `|| ''` guards null/undefined but NOT a truthy non-string.
+3. Mistral docs (docs.mistral.ai, chat completions + reasoning): response `content` "can either be a string or a list of chunks" — `TextChunk {type:'text',text}`, `ThinkChunk {type:'thinking',thinking:[TextChunk…]}`, reference chunks; reasoning-era models return the list. `mistral-large-latest` now resolves to the Large 4 generation. Vercel's AI SDK mistral provider handles both shapes — our route handled one.
+4. Live API probe was NOT possible from this seat: Coolify env reads return masked values (`real_value` = `********`) and `op` has no signed-in account here. The red/green loop was built at the extraction seam instead, on the documented response shapes.
+
+**The fix:** `mistralText(message)` exported from `src/server/llm.js` next to `claudeText` (which exists for the identical Claude thinking-block disease — "content[0] can be a thinking block with no .text"): string content passes through; an array is filtered to `type==='text'` blocks with string `text` and joined with `\n`; anything else → `''`. The route now reads `const raw = mistralText(mistralEmailData.choices?.[0]?.message)` and, when empty, throws `Mistral returned no text content (finish_reason: …)` instead of feeding `''` to the JSON parser. No other behavior touched; the newline-strip fallback below is unchanged. Grep confirms this is the repo's ONLY `api.mistral.ai` call site; the other `raw.match` sites (server.js ×3, context-hub.js ×2, campaign.js ×2) read Claude via `claudeText` or `.text` and cannot produce this exact TypeError from a chunk list.
+
+**Tests (red first):** 4 new tests in `test/llm.test.js` (`mistralText` describe): plain string unchanged; text chunks joined with thinking/reference skipped; **the exact prod symptom** — the old `content || ''` read on a chunk-list response throws `raw.match is not a function` while `mistralText` returns the JSON; empty/missing/non-string content → `''`. Red run: 4 failed / 8 passed. Green run: 12/12. Full suite **529 passed / 42 files**, lint exit 0, typecheck exit 0, `node --check` clean on both touched JS files, route snapshot unchanged (no routes added/moved).
+
+**Limits / next:** verified at the seam, not live — prod still runs the old code until Brian merges and promotes `development → main`. Live retest after promotion: create an email campaign; if Mistral still misbehaves the error is now honest (`Mistral API <status>` / `no text content`) instead of a TypeError. Rollback = revert the merge.
+
+---
+
 ## 2026-11-29 — Issue #678: verifyBrandAccess never throws — a database error fails closed instead of ending the process (draft PR stacked on #681)
 
 Fourth job on the seat's restored code hands. Branch `agent/forge-intelligence-issue-678` cut from the #675 branch tip 0acb260 (PR #681), worktree `worktrees/issue-678`; stacked draft PR, base `agent/forge-intelligence-issue-675`, to be retargeted to `development` when #681 merges. Fix commit adbf97b + this docs commit.

@@ -13,7 +13,7 @@ import { safeParseLLM } from '../llm-json.js';
 // ESM has no __dirname; resolve the repo root (this file lives at src/server/routes/).
 const REPO_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 import { stripScaffoldingArtifacts } from '../text.js';
-import { dateContext } from '../llm.js';
+import { dateContext, mistralText } from '../llm.js';
 import { activeStreams } from '../streams.js';
 
 const router = express.Router();
@@ -329,7 +329,12 @@ Generate exactly ${numEmails} emails. Return ONLY valid JSON matching the output
       throw new Error(`Mistral API ${mistralEmailRes.status}: ${errBody.slice(0, 300)}`);
     }
     const mistralEmailData = await mistralEmailRes.json();
-    const raw = mistralEmailData.choices?.[0]?.message?.content || '';
+    // content can be a string OR a chunk list (thinking/text/reference) —
+    // normalize before any string ops. See mistralText in llm.js.
+    const raw = mistralText(mistralEmailData.choices?.[0]?.message);
+    if (!raw) {
+      throw new Error(`Mistral returned no text content (finish_reason: ${mistralEmailData.choices?.[0]?.finish_reason || 'unknown'})`);
+    }
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
     let parsed;
     try {
