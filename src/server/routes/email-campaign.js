@@ -13,7 +13,7 @@ import { safeParseLLM } from '../llm-json.js';
 // ESM has no __dirname; resolve the repo root (this file lives at src/server/routes/).
 const REPO_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 import { stripScaffoldingArtifacts } from '../text.js';
-import { dateContext, mistralText } from '../llm.js';
+import { dateContext, streamTextWithFallback } from '../llm.js';
 import { activeStreams } from '../streams.js';
 
 const router = express.Router();
@@ -308,32 +308,22 @@ Generate exactly ${numEmails} emails. Return ONLY valid JSON matching the output
     await pool.query(`UPDATE email_campaigns SET status = 'generating', updated_at = NOW() WHERE id = $1`, [req.params.id]);
     send('status', { message: 'Brain loaded. Generating sequence...' });
 
-    // ── Mistral Large for email — optimized for lead-gen focused writing ──
-    const mistralEmailRes = await fetch('https://api.mistral.ai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${process.env.MISTRAL_API_KEY}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        model: 'mistral-large-latest',
-        max_tokens: 8000,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt }
-        ]
-      })
+    // ── Sonnet 5.5 for email — swapped off Mistral 2026-12-05 (Brian) ──
+    // Claude lane: bounded retry on transient failures + thinking-safe text
+    // collection. Thinking pinned OFF: 5.5 thinks by default and thinking
+    // counts against max_tokens (Haiku 5.5 PR #651, SYSOI #979) — the full
+    // 8000 budget goes to the JSON payload, the same effective cap Mistral had.
+    const emailGen = await streamTextWithFallback({
+      models: ['claude-sonnet-5-5'],
+      max_tokens: 8000,
+      thinking: { type: 'disabled' },
+      system: systemPrompt,
+      messages: [{ role: 'user', content: userPrompt }],
+      log: (m) => console.log(m),
     });
-    if (!mistralEmailRes.ok) {
-      const errBody = await mistralEmailRes.text();
-      throw new Error(`Mistral API ${mistralEmailRes.status}: ${errBody.slice(0, 300)}`);
-    }
-    const mistralEmailData = await mistralEmailRes.json();
-    // content can be a string OR a chunk list (thinking/text/reference) —
-    // normalize before any string ops. See mistralText in llm.js.
-    const raw = mistralText(mistralEmailData.choices?.[0]?.message);
+    const raw = emailGen.text;
     if (!raw) {
-      throw new Error(`Mistral returned no text content (finish_reason: ${mistralEmailData.choices?.[0]?.finish_reason || 'unknown'})`);
+      throw new Error(`Sonnet returned no text (stop_reason: ${emailGen.stopReason || 'unknown'})`);
     }
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
     let parsed;
