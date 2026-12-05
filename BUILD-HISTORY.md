@@ -4,6 +4,22 @@ Long-form retrospective archive (renamed from `PLAN.md`). Dated session logs, de
 
 ---
 
+## 2026-12-05 (latest) — Email generator: Sonnet 5.5 replaces Mistral Large, Mistral lane retired (draft PR; #691 superseded)
+
+Brian's ruling after the 520 incident: *"Oh yeah that was a long time ago and sonnet is a different animal now. Let's throw up sonnet 5.5 on that."* Branch `agent/forge-intelligence-email-sonnet` from `origin/development` d245e7c.
+
+**Why the April decision aged out:** the 2026-04-19 bake-off (commit 2a3c28d, "Model Economics" below) compared Mistral Large against **Sonnet 4.6** and won on lead-gen prose + speed. Seven months later: the Claude roster moved to Sonnet 5, and `mistral-large-latest` is a moving alias that silently advanced to the reasoning-era Large 4 generation — the direct cause of tonight's chunk-list `raw.match` break (#689) and the zero-retry 520 death. Two provider-specific failures in one night, on a lane with none of the Claude lane's hardened infrastructure.
+
+**The swap:** email-campaign generate now calls `streamTextWithFallback({ models: ['claude-sonnet-5-5'], max_tokens: 8000, thinking: { type: 'disabled' }, system, messages, log })`. Single-model roster on purpose — no silent voice swap to a different model on failure; transient errors get the helper's bounded retry (2 attempts), persistent errors surface honestly. **Thinking pinned OFF** — the fleet's expensive lesson (our Haiku 5.5 token floor PR #651; SYSOI's Sonnet 5.5 smoke + PR #979: 5.5 thinks by default, thinking counts against max_tokens, tight caps starve the text to zero). With thinking off, the full 8000 budget goes to the JSON payload — the same effective text cap Mistral had. `streamTextWithFallback` gained an optional `thinking` passthrough into `messages.stream` (omitted when absent — every existing caller byte-identical in behavior).
+
+**Mistral lane retired:** `mistralText` removed from llm.js (zero callers after the swap), its 4 tests removed, route carries no `api.mistral.ai` / `MISTRAL_API_KEY` / helper reference (asserted by test). **PR #691 (fetchMistralChat retry) closed as superseded — never merged**; its branch stays in history. `MISTRAL_API_KEY` remains in Coolify env untouched — removing it is Brian's call. README stage 4.6 row + Model Economics bullet updated to Sonnet 5.5.
+
+**Tests (red first):** new `test/email-campaign-sonnet.test.js` — 4 behavioral tests dispatching the REAL router via `router.handle` (the #678 pattern) with mocked pool + mocked `streamTextWithFallback` + stubbed global fetch (red state fails fast, never touches the network): (1) called once with models ['claude-sonnet-5-5'], max_tokens 8000, thinking disabled, real system prompt + brief in messages; (2) email INSERT issued + `event: complete` sent; (3) zero fetch calls + static source proof of no Mistral references; (4) empty text → `event: error` carrying "no text" + stop_reason. Plus 2 helper tests in llm.test.js: thinking passed through when provided, omitted when not. Red: 6 failed (one initially masked by a missing test import — fixed, re-run). Green: 14/14 in the two files. Full suite **531 passed / 43 files** (529 + 4 route + 2 helper − 4 retired mistralText), lint exit 0, typecheck exit 0, node --check clean, route snapshot unchanged.
+
+**Limits / next:** no live generation from this seat (masked env, no product login) — verified behaviorally at the router seam. After merge + promote, Brian generates a campaign: expect Sonnet 5.5 prose, and any transient Claude error now retries instead of dying. If the JSON contract or voice disappoints on real briefs, the April-style bake-off can be re-run with current models. Rollback = revert the merge (Mistral lane returns via #689's mistralText).
+
+---
+
 ## 2026-12-05 — Email campaign generate: "raw.match is not a function" — Mistral chunk-list content normalized (draft PR)
 
 Brian tried to create an email campaign on prod and got `raw.match is not a function` in the UI. Branch `agent/forge-intelligence-email-raw-match` cut from `origin/development` d901995; fix + tests commit, then this docs commit.
