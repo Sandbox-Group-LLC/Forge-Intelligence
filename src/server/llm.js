@@ -16,21 +16,6 @@ export function claudeText(message) {
     .join('\n');
 }
 
-// Mistral chat completions return message.content as a plain string OR a list
-// of chunks (text / thinking / reference) — reasoning-era models interleave
-// them. The email-campaign generator called `.match()` on the raw value and
-// died with "raw.match is not a function" when the list arrived (prod
-// 2026-12-05). Collect the text chunks; always hand back a string.
-export function mistralText(message) {
-  const content = message?.content;
-  if (typeof content === 'string') return content;
-  const blocks = Array.isArray(content) ? content : [];
-  return blocks
-    .filter((b) => b?.type === 'text' && typeof b.text === 'string')
-    .map((b) => b.text)
-    .join('\n');
-}
-
 export function dateContext() {
   const now = new Date();
   const formatted = now.toLocaleDateString('en-US', {
@@ -67,6 +52,9 @@ function isTransientLLMError(err) {
  * Stream a Claude completion across an ordered model list with bounded retry.
  *
  * @param {string[]} models   Tried in order (e.g. ARTICLE_WRITER_MODELS).
+ * @param {object} [thinking] Optional Anthropic thinking config, e.g.
+ *                            { type: 'disabled' } — 5.5-generation models think
+ *                            by default and thinking counts against max_tokens.
  * @param {function} onText   Called with each streamed text delta.
  * @returns {Promise<{text:string, model:string}>} full text + the model that produced it.
  *
@@ -77,7 +65,7 @@ function isTransientLLMError(err) {
  * common case falls back cleanly and invisibly.
  */
 export async function streamTextWithFallback({
-  models, max_tokens, system, messages,
+  models, max_tokens, system, messages, thinking,
   onText = () => {}, log = () => {}, client = anthropic, attemptsPerModel = 2,
 }) {
   let lastErr;
@@ -86,7 +74,7 @@ export async function streamTextWithFallback({
     for (let attempt = 1; attempt <= attemptsPerModel; attempt++) {
       let emitted = 0;
       try {
-        const stream = await client.messages.stream({ model, max_tokens, system, messages });
+        const stream = await client.messages.stream({ model, max_tokens, system, messages, ...(thinking ? { thinking } : {}) });
         let fullText = '';
         let stopReason = null;
         const usage = { input_tokens: 0, output_tokens: 0 };
