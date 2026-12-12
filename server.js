@@ -3684,7 +3684,7 @@ app.post('/api/strategy/competitive-intel/:brandProfileId', requireAuth, async (
         },
       });
       const hostName = (() => { try { return new URL(comp.url).hostname.replace(/^www\./, ''); } catch { return comp.input; } })();
-      const compName = comp.kind === 'name' ? comp.input : nameFromMarkdown(homeMarkdown, hostName);
+      const compName = comp.kind === 'name' ? comp.input : nameFromMarkdown(homeMarkdown, hostName, { url: comp.url });
       const detail = gathered.source === 'research'
         ? `No page could be read for ${compName}; using a cited research brief`
         : gathered.source === 'none'
