@@ -1384,7 +1384,43 @@ ${canonicalNote}`,
   }
 });
 
-export async function runScheduledPublishes() {
+// Next-due gate. The 60s tick used to SELECT publishing_queue even when nothing
+// was scheduled, which kept Neon awake. Track min(scheduled_at) in memory and
+// skip the query until that time. A last-work stamp would strand future-dated
+// posts until the 15-minute backstop; next-due fires a 9am post at 9am.
+let nextDueAt = Infinity;
+let lastBackstopAt = 0;
+const BACKSTOP_MS = 15 * 60 * 1000;
+
+export function noteScheduledAt(scheduledAt) {
+  const t = scheduledAt ? new Date(scheduledAt).getTime() : NaN;
+  if (Number.isFinite(t) && t < nextDueAt) nextDueAt = t;
+}
+
+async function refreshNextDue() {
+  const r = await pool.query(
+    `SELECT min(scheduled_at) AS next FROM publishing_queue
+      WHERE status = 'scheduled' AND scheduled_at IS NOT NULL`
+  );
+  const v = r.rows[0]?.next;
+  nextDueAt = v ? new Date(v).getTime() : Infinity;
+}
+
+// A row became 'scheduled' with no time in the request: the next tick re-reads
+// the queue's earliest time instead of waiting for the backstop.
+export function wakeScheduledPublisher() {
+  nextDueAt = Math.min(nextDueAt, Date.now());
+}
+
+export async function runScheduledPublishes({ force = false } = {}) {
+  const now = Date.now();
+  const backstopDue = now - lastBackstopAt >= BACKSTOP_MS;
+  if (!force && !backstopDue && now < nextDueAt) return;
+  if (backstopDue || force) {
+    lastBackstopAt = now;
+    await refreshNextDue();
+    if (!force && now < nextDueAt) return;
+  }
   try {
     const due = await pool.query(
       `SELECT * FROM publishing_queue
@@ -1394,7 +1430,10 @@ export async function runScheduledPublishes() {
        ORDER BY scheduled_at ASC
        LIMIT 10`
     );
-    if (!due.rows.length) return;
+    if (!due.rows.length) {
+      await refreshNextDue();
+      return;
+    }
 
     console.log(`[SCHEDULER] ${due.rows.length} item(s) due for publish`);
 
@@ -1451,6 +1490,7 @@ export async function runScheduledPublishes() {
         ).catch(() => {});
       }
     }
+    await refreshNextDue();
   } catch (err) {
     console.error('[SCHEDULER] Poll error:', err.message);
   }
