@@ -16,6 +16,16 @@ This is the _current pointer_ doc — the long-form retrospective archive lives 
 *Latest below; the full accumulated session history lives in `BUILD-HISTORY.md` § WORKING-STATE sessions log.*
 
 
+### 2026-12-11 (fix) — Competitor display names: a tagline no longer stands in for the company (draft PR)
+
+**Brian, on the AIRSYS Strategy Intel run:** "dig into the page length thing. Open a PR if it's a real bug." The length was not a bug: `scraped_content_length` 16,012 is the designed 16,000-character clip plus `\n[truncated]`, and every competitor with enough content lands on it (8 rows in the table, OfferPlan and AIRSYS). **The name was.** For a competitor given by url, `nameFromMarkdown` returned the page's SEO title, so nvidia.com was stored as "World Leader in AI Computing", stulz.com as "Your Global Cooling Expert." and templafy.com as "AI".
+
+**Fix.** Given the url, a title is kept only when it names the company: it contains the site's label, or opens with it, or has the shape "Brand | tagline". Otherwise the company is taken as the page itself writes it (proper-cased, seen at least twice), and failing that the name is the site. HTML entities are decoded. Without a url the old behaviour stands, so nothing else moves; `server.js` passes `{ url: comp.url }`.
+
+**Proof.** The new test is red on the old code (1 failed / 20 passed) and green on the fix (21 / 21); suite 532 / 532, lint 0, typecheck 0. Replayed through the production reader on real pages: STULZ, NVIDIA, Templafy and Beautiful.ai come back as themselves; vertiv.com, se.com, amd.com, jasper.ai and jackmorton.com, whose titles name them, are unchanged.
+
+**Residual, named.** A tagline on a domain whose label is under four characters ("Experience Marketing" for gpj.com) is still kept, because a short label cannot be checked against the page.
+
 ---
 
 ### 2026-12-05 (fix) — Sonnet 5.5 thinking contract: between_tools, not disabled (draft PR)
