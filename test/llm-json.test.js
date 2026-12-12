@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { extractJSON, safeParseLLM } from '../src/server/llm-json.js';
+import { extractJSON, safeParseLLM, parseLLMJSON } from '../src/server/llm-json.js';
 
 describe('extractJSON', () => {
   it('extracts a balanced object from surrounding text', () => {
@@ -48,5 +48,43 @@ describe('safeParseLLM', () => {
 
   it('throws after exhausting recovery on non-JSON', () => {
     expect(() => safeParseLLM('not json at all', 'object', 'test')).toThrow();
+  });
+});
+
+describe('parseLLMJSON', () => {
+  it('returns a real array out of the prose around it', () => {
+    const gaps = parseLLMJSON('Sure! Here it is:\n[{"position":"a"},{"position":"b"}]\nHope that helps.', 'array', 'test');
+    expect(Array.isArray(gaps)).toBe(true);
+    expect(gaps).toEqual([{ position: 'a' }, { position: 'b' }]);
+  });
+
+  it('makes a count a count of items, not of characters (a gap map once logged 19970 gaps for 7)', () => {
+    const seven = JSON.stringify(Array.from({ length: 7 }, (_, i) => ({ position: 'gap ' + i, score: 90 - i })));
+    expect(seven.length).toBeGreaterThan(100);
+    expect(parseLLMJSON(seven, 'array', 'gap-map').length).toBe(7);
+  });
+
+  it('returns a real object', () => {
+    expect(parseLLMJSON('{"pivotStatement":"publish the numbers"}', 'object', 'test')).toEqual({ pivotStatement: 'publish the numbers' });
+  });
+
+  it('recovers a messy array: a trailing comma and a control character', () => {
+    expect(parseLLMJSON('[{"a": "x\x01y"},]', 'array', 'test')).toEqual([{ a: 'x y' }]);
+  });
+
+  it('salvages every element that closed before the answer ran out', () => {
+    expect(parseLLMJSON('[{"a":1},{"a":2},{"b":', 'array', 'test')).toEqual([{ a: 1 }, { a: 2 }]);
+  });
+
+  it('refuses an object where an array was asked for', () => {
+    expect(() => parseLLMJSON('{"a":1}', 'array', 'test')).toThrow('LLM JSON was not an array');
+  });
+
+  it('refuses a bare array where an object was asked for, instead of returning its first element', () => {
+    expect(() => parseLLMJSON('[{"a":1},{"a":2}]', 'object', 'test')).toThrow('LLM JSON was not an object');
+  });
+
+  it('refuses text that is not JSON at all', () => {
+    expect(() => parseLLMJSON('no json here', 'array', 'test')).toThrow();
   });
 });

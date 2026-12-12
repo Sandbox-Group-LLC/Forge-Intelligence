@@ -16,7 +16,7 @@ import express from 'express';
 import { randomUUID } from 'crypto';
 import { pool } from '../db.js';
 import { anthropic } from '../llm.js';
-import { extractJSON } from '../llm-json.js';
+import { parseLLMJSON } from '../llm-json.js';
 import { requireAuth } from '../auth.js';
 
 const router = express.Router();
@@ -191,7 +191,7 @@ Sort by opportunityScore descending. Be ruthlessly specific — no generic strat
 
     let gaps = [];
     try {
-      gaps = extractJSON(synthesisRes.content[0].text, 'array');
+      gaps = parseLLMJSON(synthesisRes.content[0].text, 'array', 'gap-map');
     } catch (pe) {
       console.error('[GAP-MAP] Parse error:', pe.message);
       send('error', { error: 'Failed to parse gap analysis output' });
@@ -378,7 +378,7 @@ Sort by opportunitySize (large first). Be ruthlessly specific — name real role
 
     let blindSpots = [];
     try {
-      blindSpots = extractJSON(synthesisRes.content[0].text, 'array');
+      blindSpots = parseLLMJSON(synthesisRes.content[0].text, 'array', 'blind-spots');
     } catch (pe) {
       console.error('[BLIND-SPOTS] Parse error:', pe.message);
       send('error', { error: 'Failed to parse blind spots output' });
@@ -567,7 +567,7 @@ Sort by brandVisibility ascending (most invisible first). Be brutally specific �
 
     let territories = [];
     try {
-      territories = extractJSON(synthesisRes.content[0].text, 'array');
+      territories = parseLLMJSON(synthesisRes.content[0].text, 'array', 'whitespace');
     } catch (pe) {
       console.error('[WHITESPACE] Parse error:', pe.message);
       send('error', { error: 'Failed to parse whitespace analysis output' });
@@ -777,7 +777,7 @@ Be ruthlessly specific. Name competitors. Name products. Name audiences. This is
 
     let pivot = null;
     try {
-      pivot = extractJSON(synthesisRes.content[0].text, 'object');
+      pivot = parseLLMJSON(synthesisRes.content[0].text, 'object', 'pivot');
     } catch (pe) {
       console.error('[PIVOT] Parse error:', pe.message);
       send('error', { error: 'Failed to parse positioning pivot output' });
@@ -1079,7 +1079,7 @@ Sort findings: unverified first, then inferred, then verified. Within each tier,
 
     let report = null;
     try {
-      report = extractJSON(auditRes.content[0].text, 'object');
+      report = parseLLMJSON(auditRes.content[0].text, 'object', 'compliance');
     } catch (pe) {
       console.error('[COMPLIANCE] Parse error:', pe.message);
       send('error', { error: 'Failed to parse compliance audit output' });
