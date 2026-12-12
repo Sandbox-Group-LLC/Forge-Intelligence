@@ -326,13 +326,63 @@ export async function gatherCompetitorContent(comp, { pageContent = getBrandPage
   return { text: finalText, chars: finalText.length, pages, source };
 }
 
-/** A display name for a competitor: the reader's "Title:" line, else its first heading, else the fallback. */
-export function nameFromMarkdown(markdown, fallback) {
-  const s = String(markdown ?? '');
+const HTML_ENTITIES = { amp: '&', quot: '"', '#39': "'", lt: '<', gt: '>', nbsp: ' ' };
+const decodeEntities = (value) => String(value ?? '').replace(/&(amp|quot|#39|lt|gt|nbsp);/g, (m, name) => HTML_ENTITIES[name] ?? m);
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The word a site is known by: "stulz" for www.stulz.com, "se" for www.se.com. */
+function hostLabel(host) {
+  const parts = String(host ?? '').toLowerCase().replace(/^www\./, '').split('.');
+  return (parts.length > 2 ? parts[parts.length - 3] : parts[0]) ?? '';
+}
+
+/** "Brand | tagline", "Brand: tagline", "Brand® tagline": the left side names the company. */
+const TITLE_SEPARATOR_RE = /:\s|\s[|–—•·]\s|®/;
+/** How a tagline opens, where a company name does not. */
+const TAGLINE_OPENER_RE = /^(your|the|world|best|put|meet|events?|ai|a|an|innovative|powerful|smart|transform|future|leading|drive|build|grow|get|create|design|scale|discover|unlock|boost|supercharge|introducing|welcome)\b/i;
+/** Reads like a sentence selling something, not like a company's name. */
+const readsLikeTagline = (title) => !TITLE_SEPARATOR_RE.test(title)
+  && (title.trim().split(/\s+/).length >= 4 || TAGLINE_OPENER_RE.test(title) || /[.!?]$/.test(title.trim()));
+
+/**
+ * The company as the page itself writes it: a proper-cased form of the site's own label that the page uses
+ * at least twice ("STULZ", "NVIDIA", "Copy"). A short label is never searched, because it is a common word
+ * ("try", "se"), and one capitalized ordinary word is not a brand.
+ */
+function brandInPage(markdown, label, tld) {
+  if (!label || label.length < 4) return null;
+  const text = String(markdown ?? '');
+  const counts = new Map();
+  for (const m of text.matchAll(new RegExp(`\\b${escapeRegExp(label)}\\b`, 'gi'))) {
+    if (!/[A-Z]/.test(m[0])) continue;
+    counts.set(m[0], (counts.get(m[0]) ?? 0) + 1);
+  }
+  const [form, times] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0] ?? [];
+  if (!form || times < 2) return null;
+  return text.includes(`${form}.${tld}`) ? `${form}.${tld}` : form;
+}
+
+/**
+ * A display name for a competitor.
+ *
+ * Without a url, as it always was: the reader's "Title:" line, else its first heading, else the fallback.
+ *
+ * Given the url, a title that stands in for the company is not accepted. A page title is written for a search
+ * engine, so it is often a tagline with no company in it: nvidia.com was being named "World Leader in
+ * Artificial Intelligence Computing" and stulz.com "Your Global Cooling Expert." A title is kept when it names
+ * the company: it contains the site's label, or opens with it, or has the shape "Brand | tagline". Otherwise
+ * the company is taken as the page itself writes it, and failing that the name is the site. HTML entities are
+ * decoded either way.
+ */
+export function nameFromMarkdown(markdown, fallback, { url = null } = {}) {
+  const s = decodeEntities(markdown);
   const title = s.match(/^Title:\s*(.+)$/m)?.[1]?.trim();
-  if (title && title.length <= 80) return title;
-  const h = s.match(/^#\s+(.+)$/m)?.[1]?.trim();
-  return (h && h.length <= 60 ? h : null) ?? fallback;
+  const heading = s.match(/^#\s+(.+)$/m)?.[1]?.trim();
+  const host = (() => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return null; } })();
+  if (!host) return (title && title.length <= 80 ? title : null) ?? (heading && heading.length <= 60 ? heading : null) ?? fallback;
+  const label = hostLabel(host);
+  if (title && title.length <= 80 && (new RegExp(`(?:^|\\b)${escapeRegExp(label)}\\b`, 'i').test(title) || !readsLikeTagline(title))) return title;
+  return brandInPage(s, label, host.split('.').pop()) ?? host;
 }
 
 const stripSite = (v) => String(v ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, '');

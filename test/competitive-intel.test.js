@@ -263,4 +263,24 @@ describe('matching parsed answers to competitors', () => {
     expect(nameFromMarkdown(`# ${'x'.repeat(70)}\nbody`, 'fallback')).toBe('fallback');
     expect(nameFromMarkdown('', 'fallback')).toBe('fallback');
   });
+    it('nameFromMarkdown, given the url, never lets a tagline stand in for the company', () => {
+      // A title that names the company is kept whole, with its HTML entities decoded.
+      expect(nameFromMarkdown('Title: Vertiv | Digital Continuity Solutions\nbody', 'fallback', { url: 'https://www.vertiv.com/' })).toBe('Vertiv | Digital Continuity Solutions');
+      expect(nameFromMarkdown('Title: Schneider Electric Global | Your Energy Technology Partner\nbody', 'fallback', { url: 'https://www.se.com/' })).toBe('Schneider Electric Global | Your Energy Technology Partner');
+      expect(nameFromMarkdown('Title: GrackerAI: AEO &amp; GEO Platform for Cybersecurity\nbody', 'fallback', { url: 'https://gracker.ai/' })).toBe('GrackerAI: AEO & GEO Platform for Cybersecurity');
+      // A title that opens with the company is kept, however it goes on.
+      expect(nameFromMarkdown('Title: AMD ׀ together we advance_AI\nbody', 'fallback', { url: 'https://www.amd.com/' })).toBe('AMD ׀ together we advance_AI');
+      // A tagline that hides the company: the company as the page itself writes it.
+      expect(nameFromMarkdown('Title: Your Global Cooling Expert.\n# Precision cooling\nSTULZ makes precision cooling. STULZ is a German company.', 'fallback', { url: 'https://www.stulz.com/' })).toBe('STULZ');
+      expect(nameFromMarkdown('Title: World Leader in Artificial Intelligence Computing\nNVIDIA invented the GPU. NVIDIA drives AI.', 'fallback', { url: 'https://www.nvidia.com' })).toBe('NVIDIA');
+      expect(nameFromMarkdown('Title: Future proof your business with GTM AI\nCopy.ai is the GTM AI platform. Copy.ai writes.', 'fallback', { url: 'https://www.copy.ai/' })).toBe('Copy.ai');
+      // Nothing to go on: the site itself. Never the tagline, and never a stray word like "AI".
+      expect(nameFromMarkdown('Title: Put AI agents to work for marketing\nbody', 'fallback', { url: 'https://www.jasper.ai/' })).toBe('jasper.ai');
+      expect(nameFromMarkdown('Title: AI\n# AI for everyone', 'fallback', { url: 'https://www.templafy.com/' })).toBe('templafy.com');
+      // A short label is never searched in prose, and one capitalized ordinary word is not a brand.
+      expect(nameFromMarkdown('Title: The API for everything\nTry again. Try now.', 'fallback', { url: 'https://try.ai/' })).toBe('try.ai');
+      expect(nameFromMarkdown('Title: Ship better software, faster\nRelay once.', 'fallback', { url: 'https://www.relay.dev/' })).toBe('relay.dev');
+      // Without a url the old behaviour stands.
+      expect(nameFromMarkdown('Title: B2B Signal Intelligence: 700+ Signals\nbody', 'fallback')).toBe('B2B Signal Intelligence: 700+ Signals');
+    });
 });
