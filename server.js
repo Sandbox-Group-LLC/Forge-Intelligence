@@ -10297,9 +10297,11 @@ async function runAnalyticsResync() {
   }
 }
 
-// Start scheduler — runs 30s after boot then every 60s
+// Start scheduler — runs 30s after boot then every 60s.
+// First tick forces a min(scheduled_at) refresh so pre-existing scheduled rows
+// are not stranded after a restart. Idle ticks skip the SELECT until next due.
 setTimeout(() => {
-  runScheduledPublishes();
+  runScheduledPublishes({ force: true });
   setInterval(runScheduledPublishes, 60 * 1000);
   // Decay monitoring runs every 6 hours
   runDecayMonitoring();
