@@ -133,3 +133,21 @@ export function safeParseLLM(raw, type = 'object', caller = 'unknown') {
   console.error('[safeParseLLM] TOTAL FAILURE (' + caller + ') First 300:', stripped.slice(0, 300));
   throw new Error('LLM JSON parse failed after recovery');
 }
+
+// extractJSON hands back the model's JSON as TEXT and safeParseLLM a parsed value of whatever shape it
+// found. This is the one to call where a route needs a real array or a real object: it parses, then refuses
+// the wrong shape. Without that refusal a route counts characters as items (a gap map once logged
+// "Complete — 19970 gaps") and stores a string where every reader expects a container.
+export function parseLLMJSON(raw, type = 'object', caller = 'unknown') {
+  const wanted = type === 'array' ? 'an array' : 'an object';
+  const stripped = String(raw ?? '').replace(/```(?:json)?\s*/g, '').trim();
+  // safeParseLLM(type 'object') on a bare array returns the FIRST object inside it and drops the rest.
+  if (type === 'object' && stripped.startsWith('[')) {
+    console.error('[parseLLMJSON] ' + caller + ': wanted ' + wanted + ' and the answer is an array');
+    throw new Error('LLM JSON was not ' + wanted);
+  }
+  const value = safeParseLLM(raw, type, caller);
+  if (type === 'array' ? Array.isArray(value) : (value && typeof value === 'object' && !Array.isArray(value))) return value;
+  console.error('[parseLLMJSON] ' + caller + ': wanted ' + wanted + ' and got ' + (Array.isArray(value) ? 'an array' : typeof value));
+  throw new Error('LLM JSON was not ' + wanted);
+}

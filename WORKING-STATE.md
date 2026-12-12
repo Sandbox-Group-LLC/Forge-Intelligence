@@ -16,6 +16,16 @@ This is the _current pointer_ doc — the long-form retrospective archive lives 
 *Latest below; the full accumulated session history lives in `BUILD-HISTORY.md` § WORKING-STATE sessions log.*
 
 
+### 2026-12-11 (fix) — Strategy deliverables: a real array or object, not the model's JSON text (draft PR)
+
+**Found on the AIRSYS rerun:** the gap map's log read "Complete — 19970 gaps". The number was a character count. `extractJSON` returns the model's JSON as text, and the five Brand Intelligence routes (gap map, blind spots, whitespace, pivot, compliance) assigned it as if it were parsed. So the progress line read "19970 competitive gaps identified", the rows were stored double-wrapped, and the Compliance Check read its summary off a string: "0 claims checked" on the detail line, and an empty panel that said "Passed".
+
+**Fix.** `parseLLMJSON(raw, type, caller)` in `llm-json.js`: `safeParseLLM` plus a shape guarantee, so a wrong-shaped answer is an honest error. The five sites call it. Every reader of these rows already accepted both shapes (the server's `asArray` / `asObject`, the browser's `toArray` / `toObj`, the compliance-fix route), so old rows stay readable and new rows are real containers. Two visible changes: the counts are counts, and the Compliance Check panel populates.
+
+**Proof.** Ten new tests, red on the old code and green on the fix; suite 542 / 542, lint 0, typecheck 0. On the same seven-item answer the old idiom reports 225 and the new one 7.
+
+---
+
 ### 2026-12-11 (fix) — Competitor display names: a tagline no longer stands in for the company (draft PR)
 
 **Brian, on the AIRSYS Strategy Intel run:** "dig into the page length thing. Open a PR if it's a real bug." The length was not a bug: `scraped_content_length` 16,012 is the designed 16,000-character clip plus `\n[truncated]`, and every competitor with enough content lands on it (8 rows in the table, OfferPlan and AIRSYS). **The name was.** For a competitor given by url, `nameFromMarkdown` returned the page's SEO title, so nvidia.com was stored as "World Leader in AI Computing", stulz.com as "Your Global Cooling Expert." and templafy.com as "AI".
