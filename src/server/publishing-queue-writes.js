@@ -15,6 +15,7 @@
 // publishing-queue.js so the route-inventory snapshot is unchanged.
 import { pool } from './db.js';
 import { verifyBrandAccess, SUPER_ADMIN_IDS } from './auth.js';
+import { noteScheduledAt, wakeScheduledPublisher } from './routes/publishing-publish.js';
 
 // PATCH /api/publishing/queue/:id/title — inline title edit
 export async function patchQueueTitle(req, res) {
@@ -56,6 +57,9 @@ export async function patchQueueItem(req, res) {
     fields.push(`updated_at = NOW()`);
     vals.push(itemId);
     await pool.query(`UPDATE publishing_queue SET ${fields.join(', ')} WHERE id = $${i}`, vals);
+    // Tell the scheduled-publish tick when this row becomes due (Neon idle gate).
+    if (scheduledAt) noteScheduledAt(scheduledAt);
+    if (status === 'scheduled') wakeScheduledPublisher();
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
