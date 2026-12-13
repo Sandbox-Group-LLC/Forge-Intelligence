@@ -657,7 +657,7 @@ router.post('/sync/:brandProfileId', async (req, res) => {
       req.userId = payload.sub;
     } catch { return res.status(401).json({ error: 'Invalid token' }); }
   }
-    if (!(await verifyBrandAccess(brandProfileId, req.userId))) return res.status(403).json({ error: 'Access denied' });
+    if (!isCron && !(await verifyBrandAccess(brandProfileId, req.userId))) return res.status(403).json({ error: 'Access denied' });
   const { channel = 'linkedin' } = req.body;
   try {
     const safeId = brandProfileId.replace(/-/g, '_');
