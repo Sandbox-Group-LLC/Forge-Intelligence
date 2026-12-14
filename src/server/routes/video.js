@@ -11,7 +11,7 @@ import {
   resolveDirection, presignMusicBed, synthesizeScenes, normalizeTargetSeconds,
   renderReel, getReelProgress, videoArcs, presignShotKeys, MAX_USER_SHOTS,
   ttsHealth, pronunciationsFor, VOICES, MUSIC_BEDS, THEMES, LENGTH_BUDGETS,
-  refineStoryboard, guardRefineInstruction, screensEnabled,
+  refineStoryboard, guardRefineInstruction, screensEnabled, markReelAsAiGenerated,
 } from '../video.js';
 
 async function ensureVideosTable() {
@@ -280,9 +280,19 @@ router.get('/:id', async (req, res) => {
           await setStatus(row.id, { status: 'error', error: (p.errors?.[0]?.message || 'render failed').slice(0, 500) });
           row.status = 'error';
         } else if (p.done) {
-          await setStatus(row.id, { status: 'done', output_url: p.outputFile });
-          row.status = 'done';
-          row.output_url = p.outputFile;
+          // Art. 50(2): XMP-mark the MP4 before the reel is reported done.
+          // Fail closed — an unmarked reel is never handed to the user.
+          try {
+            await markReelAsAiGenerated(row.bucket_name, p.outputFile);
+            await setStatus(row.id, { status: 'done', output_url: p.outputFile });
+            row.status = 'done';
+            row.output_url = p.outputFile;
+          } catch (markErr) {
+            console.error('[ART50] reel XMP marking failed:', row.id, markErr.message);
+            row.error = `Could not add the AI-generated marking to the video: ${markErr.message}`.slice(0, 500);
+            await setStatus(row.id, { status: 'error', error: row.error });
+            row.status = 'error';
+          }
         }
       } catch (e) {
         console.error('[VIDEO] progress poll error:', e.message);

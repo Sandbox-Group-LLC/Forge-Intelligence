@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import './PublicArticlesLibraryPage.css';
+import { AiMediaCredit } from '../components/AiMediaCredit';
 
 interface ArticlePreview {
   id: string;
@@ -103,8 +104,9 @@ export default function PublicArticlesLibraryPage() {
                 className="pal-card"
               >
                 {article.heroImageUrl && (
-                  <div className="pal-card-image">
+                  <div className="pal-card-image ai-credit-host">
                     <img src={article.heroImageUrl} alt={article.title} />
+                    <AiMediaCredit />
                   </div>
                 )}
                 <div className="pal-card-content">

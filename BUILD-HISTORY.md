@@ -4697,6 +4697,25 @@ delivered to Brian (approved); not yet committed to any repo.
 
 ---
 
+### 2026-12-13 (compliance) — EU AI Act Art. 50 for AI images and reels, #460 (draft PR)
+
+**Found:** images were already compliant without anyone knowing. fal's default `nano-banana-2` (Google Gemini) embeds a signed C2PA manifest, IPTC `trainedAlgorithmicMedia` XMP and SynthID, and we serve fal's file byte-for-byte. exiftool confirmed this on production heroes and social images. Reels (Remotion MP4 with AI TTS voice and fal music) carried no marking, and the Video page had no disclosure.
+
+**Brian's decisions:** XMP-only for video (no Forge-signed C2PA). Disclosure on our own pages only, not on syndicated posts.
+
+**Built:**
+- `ai-provenance.js`: a marking detector, plus an MP4 XMP `uuid` box appended after `mdat`. Appending leaves offsets unchanged, and the step is idempotent.
+- `images.js`: re-reads every generated image and fails closed if it carries no C2PA or IPTC marking. This protects against a silent `FAL_IMAGE_MODEL` swap.
+- Video poll: marks the MP4 before it reports `done`. If marking fails, the job errors.
+- `AiMediaCredit` on every in-app surface that renders generated media.
+- Memo updated.
+
+**Proof:**
+- Real ffmpeg MP4s, both faststart and non-faststart: exiftool reads the XMP, and ffprobe plus a full decode pass.
+- New tests are red on the old code and green on the fix. Suite 566/566, lint 0, typecheck 0, vite build OK.
+
+---
+
 ### 2026-08-05 — Quick Copy P1–P4 merged to development (promote-ready)
 
 **#560–#563 all merged to `development`.** Brian holding a single promote to main.

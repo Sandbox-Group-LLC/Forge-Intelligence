@@ -4,6 +4,7 @@ import { NoBrandEmpty } from '../components/NoBrandEmpty';
 import GateModal from '../components/GateModal';
 import { useApp } from '../context/AppContext';
 import './ContentLibraryPage.css';
+import { AiMediaCredit } from '../components/AiMediaCredit';
 
 interface LibraryItem {
   id: string;
@@ -176,7 +177,7 @@ export default function ContentLibraryPage() {
                 {/* Hero image */}
                 <div className="cl-card-hero">
                   {item.hero_image_url
-                    ? <img src={item.hero_image_url} alt={item.title} />
+                    ? <><img src={item.hero_image_url} alt={item.title} /><AiMediaCredit /></>
                     : <div className="cl-card-hero-empty">◈</div>
                   }
                   <div className="cl-card-status" style={{ background: statusColor[item.queue_status] || '#94A3B8' }}>
@@ -228,7 +229,10 @@ export default function ContentLibraryPage() {
             <div className="cl-modal" onClick={e => e.stopPropagation()}>
               <button className="cl-modal-close" onClick={() => setPreview(null)}>✕</button>
               {preview.hero_image_url && (
-                <img src={preview.hero_image_url} alt={preview.title} className="cl-modal-hero" />
+                <>
+                  <img src={preview.hero_image_url} alt={preview.title} className="cl-modal-hero" />
+                  <AiMediaCredit variant="inline" />
+                </>
               )}
               <div className="cl-modal-body">
                 <div className="cl-modal-brand">{preview.brand_name}</div>
