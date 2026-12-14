@@ -886,3 +886,40 @@ export async function getReelProgress(renderId, bucketName) {
     region: process.env.REMOTION_AWS_REGION,
   });
 }
+
+// ── EU AI Act Art. 50(2): XMP-mark the finished reel ─────────────────────────
+// The reel's voiceover and music are AI-generated. Once Lambda finishes, pull
+// the MP4, append the XMP uuid box (ai-provenance.js — appended after mdat, so
+// playback is untouched), and write it back to the same key with the same
+// public read + download filename. Idempotent: an already-marked file is not
+// rewritten. Throws on failure so the caller never reports an unmarked reel done.
+export function s3KeyFromOutputUrl(outputFile) {
+  const u = new URL(outputFile);
+  // Virtual-hosted (<bucket>.s3.<region>.amazonaws.com/<key>) — key is the path.
+  return decodeURIComponent(u.pathname.replace(/^\/+/, ''));
+}
+
+export async function markReelAsAiGenerated(bucketName, outputFile) {
+  const { appendXmpToMp4, hasXmpUuidBox } = await import('./ai-provenance.js');
+  const { S3Client, GetObjectCommand, PutObjectCommand } = await import('@aws-sdk/client-s3');
+  const s3 = new S3Client({ region: process.env.REMOTION_AWS_REGION });
+  const Key = s3KeyFromOutputUrl(outputFile);
+  const got = await s3.send(new GetObjectCommand({ Bucket: bucketName, Key }));
+  const buf = Buffer.from(await got.Body.transformToByteArray());
+  if (hasXmpUuidBox(buf)) return { key: Key, alreadyMarked: true };
+  const marked = appendXmpToMp4(buf);
+  const put = {
+    Bucket: bucketName, Key, Body: marked,
+    ContentType: got.ContentType || 'video/mp4',
+    ...(got.ContentDisposition ? { ContentDisposition: got.ContentDisposition } : {}),
+  };
+  // renderReel uses privacy:'public' (object ACL public-read). A plain PUT would
+  // reset the ACL to private, so restore it; fall back for ACL-disabled buckets.
+  try {
+    await s3.send(new PutObjectCommand({ ...put, ACL: 'public-read' }));
+  } catch (e) {
+    if (!/AccessControlListNotSupported/i.test(`${e.name} ${e.Code || ''} ${e.message}`)) throw e;
+    await s3.send(new PutObjectCommand(put));
+  }
+  return { key: Key, alreadyMarked: false, bytes: marked.length };
+}

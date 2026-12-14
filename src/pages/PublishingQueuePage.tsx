@@ -6,6 +6,7 @@ import GateModal from '../components/GateModal';
 import { useApp } from '../context/AppContext';
 import { toArticleSlug, withPublicArticleSlug } from '../lib/article-slug.js';
 import './PublishingQueuePage.css';
+import { AiMediaCredit } from '../components/AiMediaCredit';
 
 // ── Icons ────────────────────────────────────────────────────────────────────
 const Copy = ({ size = 14 }: { size?: number }) => (
@@ -1854,6 +1855,7 @@ ${authorFooterHtml}
                   {heroImageUrl ? (
                     <div className="pq-preview-hero-wrap">
                       <img src={heroImageUrl} alt={item.title} className="pq-preview-hero" />
+                      <AiMediaCredit corner="bl" />
                       <button
                         className="pq-regen-image-overlay-btn"
                         disabled={generatingImage}

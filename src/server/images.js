@@ -6,6 +6,7 @@
 // Deps: the shared `anthropic` client (llm.js) + fetch/process.env (FAL_API_KEY).
 // HERO_IMAGE_NEGATIVE_PROMPT is shared by both generators and stays private.
 import { anthropic, claudeText } from './llm.js';
+import { hasAiProvenanceMarking } from './ai-provenance.js';
 
 const HERO_IMAGE_NEGATIVE_PROMPT = "airbrushed skin, smooth skin, plastic skin, waxy skin, overproduced, HDR, oversaturated, hyperreal, AI art, digital painting, 3D render, cartoon, illustration, distorted hands, extra fingers, malformed fingers, mutated anatomy, stock photo, generic corporate stock image, blurry faces in background blobbing together, text artifacts";
 
@@ -60,7 +61,23 @@ async function falImage(prompt, aspectRatio) {
   const falData = await falRes.json();
   const imageUrl = falData?.images?.[0]?.url;
   if (!imageUrl) throw new Error('No image URL returned from fal.ai');
+  await assertAiProvenance(imageUrl);
   return imageUrl;
+}
+
+// EU AI Act Art. 50(2): every generated image we serve must carry machine-
+// readable AI marking. The default model embeds C2PA + IPTC itself and we serve
+// fal's bytes unmodified, so this is a regression guard: fetch the image and
+// fail closed if the marking is missing (e.g. FAL_IMAGE_MODEL switched to a
+// model that doesn't mark). Callers already treat a throw as "no image".
+async function assertAiProvenance(imageUrl) {
+  const res = await fetch(imageUrl, { signal: AbortSignal.timeout(30000) });
+  if (!res.ok) throw new Error(`AI provenance check: image fetch ${res.status}`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (!hasAiProvenanceMarking(buf)) {
+    console.error(`[ART50] ${FAL_IMAGE_MODEL} returned an image without C2PA/IPTC AI marking — refusing to serve it`);
+    throw new Error(`Generated image is missing machine-readable AI marking (model ${FAL_IMAGE_MODEL}); not served`);
+  }
 }
 
 export async function generateHeroImage(prompt) {

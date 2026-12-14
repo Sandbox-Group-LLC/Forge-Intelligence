@@ -16,6 +16,25 @@ This is the _current pointer_ doc — the long-form retrospective archive lives 
 *Latest below; the full accumulated session history lives in `BUILD-HISTORY.md` § WORKING-STATE sessions log.*
 
 
+### 2026-12-13 (compliance) — EU AI Act Art. 50 for AI images and reels, #460 (draft PR)
+
+**Found:** images were already compliant without anyone knowing. fal's default `nano-banana-2` (Google Gemini) embeds a signed C2PA manifest, IPTC `trainedAlgorithmicMedia` XMP and SynthID, and we serve fal's file byte-for-byte. exiftool confirmed this on production heroes and social images. Reels (Remotion MP4 with AI TTS voice and fal music) carried no marking, and the Video page had no disclosure.
+
+**Brian's decisions:** XMP-only for video (no Forge-signed C2PA). Disclosure on our own pages only, not on syndicated posts.
+
+**Built:**
+- `ai-provenance.js`: a marking detector, plus an MP4 XMP `uuid` box appended after `mdat`. Appending leaves offsets unchanged, and the step is idempotent.
+- `images.js`: re-reads every generated image and fails closed if it carries no C2PA or IPTC marking. This protects against a silent `FAL_IMAGE_MODEL` swap.
+- Video poll: marks the MP4 before it reports `done`. If marking fails, the job errors.
+- `AiMediaCredit` on every in-app surface that renders generated media.
+- Memo updated.
+
+**Proof:**
+- Real ffmpeg MP4s, both faststart and non-faststart: exiftool reads the XMP, and ffprobe plus a full decode pass.
+- New tests are red on the old code and green on the fix. Suite 566/566, lint 0, typecheck 0, vite build OK.
+
+---
+
 ### 2026-12-11 (fix) — Strategy deliverables: a real array or object, not the model's JSON text (draft PR)
 
 **Found on the AIRSYS rerun:** the gap map's log read "Complete — 19970 gaps". The number was a character count. `extractJSON` returns the model's JSON as text, and the five Brand Intelligence routes (gap map, blind spots, whitespace, pivot, compliance) assigned it as if it were parsed. So the progress line read "19970 competitive gaps identified", the rows were stored double-wrapped, and the Compliance Check read its summary off a string: "0 claims checked" on the detail line, and an empty panel that said "Passed".

@@ -4,6 +4,7 @@ import './CampaignGeneratorPage.css';
 import { useApp } from '../context/AppContext';
 import GateModal from '../components/GateModal';
 import '../components/GateModal.css';
+import { AiMediaCredit } from '../components/AiMediaCredit';
 
 // ── Inline icon components (lucide-react not available) ─────────────────────
 const Zap = ({ size = 16 }: { size?: number }) => (
@@ -646,8 +647,9 @@ function CampaignGeneratorContent() {
                 {a.status === 'complete' && (
                   <>
                     {a.imageUrl ? (
-                      <div className="camp-article-thumb">
+                      <div className="camp-article-thumb ai-credit-host">
                         <img src={a.imageUrl} alt={a.title} />
+                        <AiMediaCredit />
                       </div>
                     ) : a.imageLoading ? (
                       <div className="camp-article-img-loading"><span className="camp-spinner-sm" /> Generating image…</div>
@@ -673,8 +675,9 @@ function CampaignGeneratorContent() {
                 <button className="camp-reader-close" onClick={() => setActiveArticle(null)}>✕</button>
               </div>
               {articleStatuses.find(a => a.article === activeArticle)?.imageUrl && (
-                <div className="camp-reader-hero">
+                <div className="camp-reader-hero ai-credit-host">
                   <img src={articleStatuses.find(a => a.article === activeArticle)!.imageUrl} alt={activeArticle.title} />
+                  <AiMediaCredit />
                 </div>
               )}
               {activeArticle.sections?.map((section: any, i: number) => (

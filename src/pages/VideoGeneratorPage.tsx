@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { AppShell } from '../layouts/AppShell';
 import { useApp } from '../context/AppContext';
 import './VideoGeneratorPage.css';
+import { AiMediaCredit } from '../components/AiMediaCredit';
 
 // ─── Lucide-style icons (1.5 stroke, currentColor) ───
 const Film = ({ size = 16 }: { size?: number }) => (
@@ -389,6 +390,7 @@ function VideoGeneratorContent() {
           {job.status === 'done' && job.outputUrl && (
             <div className="vg-result">
               <video className="vg-video" src={job.outputUrl} controls />
+              <AiMediaCredit kind="video" variant="inline" />
               <a className="vg-download" href={job.outputUrl} target="_blank" rel="noreferrer"><Download /> Download MP4</a>
             </div>
           )}
@@ -424,6 +426,7 @@ function VideoGeneratorContent() {
             {lineage.map((v, i) => (
               <div key={v.id} className="vg-lineage-item">
                 <video className="vg-lineage-video" src={v.outputUrl} controls />
+                <AiMediaCredit kind="video" variant="inline" />
                 <a className="vg-download" href={v.outputUrl} target="_blank" rel="noreferrer">
                   <Download /> v{lineage.length - i}
                 </a>

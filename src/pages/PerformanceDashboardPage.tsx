@@ -640,7 +640,7 @@ export default function PerformanceDashboardPage() {
                           <td className="perf-title-cell">
                             <div className="perf-title-cell-inner">
                               {post.hero_image_url && (
-                                <img src={post.hero_image_url} alt="" className="perf-thumb" loading="lazy" width="40" height="28" />
+                                <img src={post.hero_image_url} alt="AI-generated image" title="AI-generated image" className="perf-thumb" loading="lazy" width="40" height="28" />
                               )}
                               <span className="perf-post-title">{post.title || 'Untitled'}</span>
                             </div>
@@ -884,7 +884,7 @@ export default function PerformanceDashboardPage() {
                               <tr key={a.content_id}>
                                 <td className="perf-title-cell">
                                   <div className="perf-title-cell-inner">
-                                    {a.hero_image_url && <img src={a.hero_image_url} alt="" className="perf-thumb" loading="lazy" width="40" height="28" />}
+                                    {a.hero_image_url && <img src={a.hero_image_url} alt="AI-generated image" title="AI-generated image" className="perf-thumb" loading="lazy" width="40" height="28" />}
                                     <span className="perf-post-title">
                                       {a.url ? <a href={a.url} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'none' }}>{a.title}</a> : a.title}
                                     </span>
@@ -991,7 +991,7 @@ export default function PerformanceDashboardPage() {
                               <tr key={a.content_id}>
                                 <td className="perf-title-cell">
                                   <div className="perf-title-cell-inner">
-                                    {a.hero_image_url && <img src={a.hero_image_url} alt="" className="perf-thumb" loading="lazy" width="40" height="28" />}
+                                    {a.hero_image_url && <img src={a.hero_image_url} alt="AI-generated image" title="AI-generated image" className="perf-thumb" loading="lazy" width="40" height="28" />}
                                     <span className="perf-post-title">
                                       {a.url ? <a href={a.url} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'none' }}>{a.title}</a> : a.title}
                                     </span>

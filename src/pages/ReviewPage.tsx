@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import './ReviewPage.css';
+import { AiMediaCredit } from '../components/AiMediaCredit';
 
 interface Section { heading?: string; body?: string; content?: string; }
 interface ArticleJson { sections?: Section[]; metaDescription?: string; }
@@ -107,7 +108,10 @@ export default function ReviewPage() {
         {/* Article column */}
         <article className="rv-article">
           {data.heroImageUrl && (
-            <img src={data.heroImageUrl} alt={data.title} className="rv-hero" />
+            <>
+              <img src={data.heroImageUrl} alt={data.title} className="rv-hero" />
+              <AiMediaCredit variant="inline" />
+            </>
           )}
           <div className="rv-article-body">
             <h1 className="rv-title">{data.title}</h1>
