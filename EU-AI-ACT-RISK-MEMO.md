@@ -39,10 +39,30 @@ Art. 50 splits into a provider-side marking duty and a deployer-side disclosure 
 - **Art. 50(2) — machine-readable marking.** Outputs of AI that generate synthetic audio, image, video, or text must be marked, in a machine-readable format, as artificially generated or manipulated. For text/voice this is handled (#394). **[eng] Confirm** each image/video/audio artifact from fal carries an equivalent marker — C2PA Content Credentials and/or the IPTC `digitalSourceType` (`trainedAlgorithmicMedia` for fully generated, `compositeWithTrainedAlgorithmicMedia` for edited) — either embedded by fal or attached by Forge's pipeline on export.
 - **Art. 50(4) — deepfake disclosure.** Deployers of AI that generates or manipulates image/audio/video constituting a "deep fake" must disclose that the content is artificially generated or manipulated. Brand imagery that does not depict real, identifiable persons/places/events may fall outside the strict deepfake definition, but the safe, low-cost posture is to **disclose/label all AI-generated visual and audio media**, not to adjudicate deepfake status per asset.
 
-**[eng] Implementation gaps to confirm before Aug 2026:**
-- Does fal output embed C2PA / Content Credentials, or must Forge attach the marker on generation/export? If the latter, it is not yet built for image/video the way #394 built it for article text.
-- The video pipeline discloses synthetic **voice** — extend the same disclosure to fully AI-generated **video frames/scenes**, not just the audio track.
-- Syndication: same open question as text — whether markers/disclosure ride on media copied to external platforms.
+**[eng] Implementation status — built (#460, 2026-12):**
+
+*Art. 50(2) machine-readable marking*
+- **Images (article hero, social).** fal's default model, `fal-ai/nano-banana-2`, a Google Gemini image model, **embeds the marking itself**. Every output carries a C2PA manifest (JUMBF, signed, with an OCSP/timestamp chain), IPTC `DigitalSourceType = trainedAlgorithmicMedia` in XMP, and a SynthID watermark. This was verified with exiftool on production images on 2026-12-13. Forge stores and serves fal's file **byte-for-byte** (no re-encode, no CDN transform), so the marking reaches the reader intact. Images have been compliant since the model switch on 2026-07-04. The code now **enforces** it: `src/server/images.js` re-reads every generated image and **fails closed** (the image is not served) if neither a C2PA manifest nor the IPTC tag is present. A future model swap via `FAL_IMAGE_MODEL` cannot silently ship unmarked media.
+- **Video reels.** The visuals are motion-graphics templates. The **voiceover** (OpenAI / ElevenLabs TTS) and **music** (fal Stable Audio) are AI-generated. Decision (Brian, #460): **an XMP tag is sufficient for video; no Forge-signed C2PA.** When a Lambda render finishes, Forge appends a standard XMP `uuid` box (Adobe XMP spec part 3) to the MP4 carrying:
+  - IPTC `DigitalSourceType = compositeWithTrainedAlgorithmicMedia`
+  - `xmp:CreatorTool = Forge Intelligence`
+  - a `dc:description` stating that the voiceover and music are AI-generated.
+
+  The box is appended after `mdat`/`moov`, so the existing bytes and chunk offsets are unchanged and the file plays as before. Verified with exiftool, ffprobe and a full ffmpeg decode on both faststart and non-faststart MP4s. The step is idempotent. A reel is **not reported done** until the marking is written; on failure the job errors rather than handing over an unmarked file (`src/server/routes/video.js`, `src/server/ai-provenance.js`).
+- **Articles (text).** Unchanged: JSON-LD `digitalSourceType = compositeWithTrainedAlgorithmicMedia` (#394).
+
+*Art. 50(4) human-visible disclosure — Forge's own surfaces only*
+- Decision (Brian, #460): **label on Forge's own pages; media syndicated to LinkedIn / X / Ghost / Webflow is not labelled by Forge.** The machine-readable marking still travels inside the image file itself, subject to the receiving platform's handling.
+- "AI illustration courtesy of fal.ai" appears wherever a generated image renders:
+  - public article hero
+  - public articles library
+  - review page
+  - social generator
+  - publishing-queue preview
+  - campaign generator (thumbnail and reader)
+  - content library (card and preview)
+  - Performance dashboard thumbnails (tooltip and alt text, since the 40px thumbnail is too small for a caption)
+- "AI-generated voiceover and music" appears under every reel on the Video Generator page. Shared component: `src/components/AiMediaCredit.tsx`.
 
 **[legal] Positioning.** For the generation feature Forge is the party placing AI-generated media into use, so the Art. 50(4) deployer-disclosure hook is the relevant one; the Art. 50(2) marking duty should be satisfied on export regardless. This does **not** change the limited-risk tier — it is still an Article 50 transparency duty, extended to new media types. It is **separate from** the IP-infringement risk the ToS amendment allocates: transparency labeling and IP indemnity are different regimes and both need handling.
 
@@ -53,7 +73,7 @@ Forge is a **deployer** of general-purpose AI models (Claude, GPT) — and of th
 ## Timeline
 
 - **Aug 2025** — GPAI obligations (on the model providers, not Forge).
-- **Aug 2026** — Art. 50 transparency obligations apply. Forge's implementation is in place for **text and voice**; **image/video/audio marking is the open item** (see synthetic-media section).
+- **Aug 2026** — Art. 50 transparency obligations apply. Forge's implementation is in place for **text and voice**. For **images**, upstream C2PA/IPTC marking has been present since 2026-07-04, and Forge enforces it as of #460 (2026-12). **Video** XMP marking and in-app disclosure landed with #460 (see synthetic-media section).
 - High-risk obligations (not applicable to Forge) phase in 2026–2027.
 
 ## Recommended posture for buyer due-diligence
@@ -64,4 +84,8 @@ When a regulated-industry prospect's legal team asks "is this a high-risk AI sys
 - Confirm the Annex III analysis and the AUP prohibition on high-risk decisioning use of Forge output.
 - Confirm the deployer/provider characterization for GPAI.
 - Confirm whether any Forge feature (e.g. ICP/persona scoring of named individuals) could be read as profiling that changes the analysis.
-- Confirm Art. 50(2)/50(4) transparency for image/video/audio output (fal) — machine-readable marking + deepfake disclosure — is implemented before Aug 2026; see the synthetic-media section.
+- Art. 50(2)/50(4) for image/video/audio output (fal) is **implemented** (#460). Please confirm two engineering decisions are acceptable:
+  - XMP-only marking for video, with no Forge-signed C2PA.
+  - Visible disclosure limited to Forge's own surfaces, not syndicated posts.
+
+  Note for counsel: the 2026-08-01 gate date passed before #460 shipped, but images carried upstream C2PA/IPTC marking and the visible fal.ai credit throughout. See the synthetic-media section.

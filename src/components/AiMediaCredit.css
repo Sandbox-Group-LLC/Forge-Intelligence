@@ -1,0 +1,32 @@
+/* EU AI Act Art. 50(4) human-visible disclosure for AI-generated media.
+   Matches the original .pa-hero-credit / .sg-image-credit look. */
+.ai-credit-host {
+  position: relative;
+}
+
+.ai-credit {
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+  pointer-events: none;
+}
+
+.ai-credit-overlay {
+  position: absolute;
+  bottom: 8px;
+  z-index: 2;
+  max-width: calc(100% - 16px);
+  color: rgba(255, 255, 255, 0.72);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ai-credit-br { right: 10px; }
+.ai-credit-bl { left: 10px; }
+
+.ai-credit-inline {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-text-muted, #94A3B8);
+}
