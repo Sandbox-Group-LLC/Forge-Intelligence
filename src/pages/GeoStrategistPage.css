@@ -303,6 +303,15 @@
 }
 .geo-table tr.quick-win-row td { background: rgba(53,99,255,0.04); }
 .geo-topic-cell { color: var(--color-text-primary); font-weight: 500; }
+/* Per-score labels + "Select all" text exist for the stacked mobile cards;
+   on desktop the column headers carry that meaning. */
+.geo-score-label,
+.geo-select-all-text { display: none; }
+.geo-select-all { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.geo-sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
 .quick-win-badge {
   font-size: 11px;
   font-weight: 600;
@@ -802,4 +811,94 @@
     max-width: none;
     margin-bottom: 8px;
   }
+}
+/* ── Opportunity table — stacked mobile (≤700px) ──
+   The 7-column table squeezed topics to 1–2 words per line and clipped
+   AI Overviews / Gemini off-screen. On phones each row becomes a card:
+     [☐] full topic (wraps)
+         ⚡ Quick Win
+         ChatGPT  NN    Perplexity    NN
+         AI Overviews NN Gemini       NN
+   The thead collapses to a "Select all" bar (score headers hidden; each card
+   labels its own scores). Same DOM as desktop — no duplicated rows. */
+@media (max-width: 700px) {
+  .geo-table-wrap { overflow-x: visible; }
+  .geo-table,
+  .geo-table thead,
+  .geo-table tbody { display: block; width: 100%; }
+
+  .geo-table thead tr { display: flex; }
+  .geo-table thead th { display: none; }
+  .geo-table thead th.geo-th-select {
+    display: block;
+    width: 100% !important;
+    padding: 10px 12px;
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 13px;
+    color: var(--color-text-secondary);
+  }
+  .geo-select-all-text { display: inline; }
+
+  .geo-table tbody tr {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "sel topic topic"
+      "sel qw    qw"
+      "sel s1    s2"
+      "sel s3    s4";
+    column-gap: 10px;
+    row-gap: 6px;
+    padding: 14px 12px;
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+  .geo-table tbody tr.quick-win-row { background: rgba(53,99,255,0.04); }
+  .geo-table tbody tr.geo-row-selected { box-shadow: inset 3px 0 0 var(--color-accent); }
+  .geo-table tbody td {
+    display: block;
+    padding: 0;
+    border-bottom: none;
+    background: none !important;
+    min-width: 0;
+  }
+  .geo-select-cell { grid-area: sel; padding-top: 1px !important; }
+  .geo-select-cell input,
+  .geo-th-select input { width: 20px; height: 20px; margin: 0; }
+  .geo-topic-cell {
+    grid-area: topic;
+    font-size: 14px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .geo-qw-cell { grid-area: qw; }
+  .geo-qw-cell:empty { display: none !important; }
+  .geo-score-chatgpt     { grid-area: s1; }
+  .geo-score-perplexity  { grid-area: s2; }
+  .geo-score-aiOverviews { grid-area: s3; }
+  .geo-score-gemini      { grid-area: s4; }
+  .geo-score-cell {
+    display: flex !important;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 8px !important;
+    border-radius: 6px;
+    background: var(--color-bg-elevated, rgba(148,163,184,0.08));
+  }
+  .geo-table tbody td.geo-score-cell {
+    background: var(--color-bg-elevated, rgba(148,163,184,0.08)) !important;
+  }
+  .geo-score-label {
+    display: inline;
+    font-size: 11px;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .geo-score-value { font-size: 14px; }
+
+  .geo-table tbody td.geo-table-empty { grid-column: 1 / -1; }
+  .geo-table tbody tr:has(.geo-table-empty) { display: block; }
 }
