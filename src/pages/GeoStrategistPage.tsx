@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import './GeoStrategistPage.css';
 import GateModal from '../components/GateModal';
 import '../components/GateModal.css';
+import { GeoOpportunityTable } from '../components/GeoOpportunityTable';
 
 interface BrainEntry {
   id: string;
@@ -525,63 +526,11 @@ function GeoStrategistContent() {
 
               {briefBuildError && <div className="geo-error">{briefBuildError}</div>}
 
-              <div className="geo-table-wrap">
-                <table className="geo-table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: 36 }}>
-                        <input
-                          type="checkbox"
-                          checked={opportunities.filter(o => o.status === 'discovered').length > 0 && opportunities.filter(o => o.status === 'discovered').every(o => selectedOppIds.has(o.id))}
-                          onChange={e => {
-                            if (e.target.checked) {
-                              setSelectedOppIds(new Set(opportunities.filter(o => o.status === 'discovered').map(o => o.id)));
-                            } else {
-                              setSelectedOppIds(new Set());
-                            }
-                          }}
-                        />
-                      </th>
-                      <th>Topic</th>
-                      <th>ChatGPT</th>
-                      <th>Perplexity</th>
-                      <th>AI Overviews</th>
-                      <th>Gemini</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {opportunities.filter(o => o.status === 'discovered').map(opp => (
-                      <tr key={opp.id} className={opp.quickWin ? 'quick-win-row' : ''}>
-                        <td>
-                          <input
-                            type="checkbox"
-                            checked={selectedOppIds.has(opp.id)}
-                            onChange={e => {
-                              const next = new Set(selectedOppIds);
-                              if (e.target.checked) next.add(opp.id); else next.delete(opp.id);
-                              setSelectedOppIds(next);
-                            }}
-                          />
-                        </td>
-                        <td className="geo-topic-cell">{opp.topic}</td>
-                        <td><ScoreCell score={opp.platformScores?.chatgpt || 0} /></td>
-                        <td><ScoreCell score={opp.platformScores?.perplexity || 0} /></td>
-                        <td><ScoreCell score={opp.platformScores?.aiOverviews || 0} /></td>
-                        <td><ScoreCell score={opp.platformScores?.gemini || 0} /></td>
-                        <td>{opp.quickWin && <span className="quick-win-badge">⚡ Quick Win</span>}</td>
-                      </tr>
-                    ))}
-                    {opportunities.filter(o => o.status === 'discovered').length === 0 && (
-                      <tr>
-                        <td colSpan={7} style={{ textAlign: 'center', padding: 32, color: 'var(--color-text-secondary, #64748b)' }}>
-                          No opportunities available — all have been briefed or moved to backlog.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              <GeoOpportunityTable
+                opportunities={opportunities.filter(o => o.status === 'discovered')}
+                selectedIds={selectedOppIds}
+                onChange={setSelectedOppIds}
+              />
 
 
             </div>
@@ -725,11 +674,6 @@ function GeoStrategistContent() {
 
     </div>
   );
-}
-
-function ScoreCell({ score }: { score: number }) {
-  const color = score >= 70 ? 'var(--color-success)' : score >= 40 ? 'var(--color-warning)' : 'var(--color-text-muted)';
-  return <span style={{ color, fontWeight: 600 }}>{score}</span>;
 }
 
 export default function GeoStrategistPage() {
