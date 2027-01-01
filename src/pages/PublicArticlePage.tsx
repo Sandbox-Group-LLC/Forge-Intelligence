@@ -103,9 +103,9 @@ function renderBody(raw: string): React.ReactNode {
                       style={{
                         textAlign: 'left',
                         padding: '8px 12px',
-                        borderBottom: '2px solid #E2E8F0',
+                        borderBottom: '2px solid rgba(255,255,255,0.22)',
                         fontWeight: 600,
-                        color: '#0F172A',
+                        color: 'rgba(255,255,255,0.92)',
                       }}
                     >
                       {renderInline(h, `t${pi}-h${ci}`)}
@@ -121,9 +121,9 @@ function renderBody(raw: string): React.ReactNode {
                         key={ci}
                         style={{
                           padding: '8px 12px',
-                          borderBottom: '1px solid #F1F5F9',
+                          borderBottom: '1px solid rgba(255,255,255,0.1)',
                           verticalAlign: 'top',
-                          color: '#1E293B',
+                          color: 'rgba(255,255,255,0.78)',
                         }}
                       >
                         {renderInline(cell, `t${pi}-r${ri}-c${ci}`)}
